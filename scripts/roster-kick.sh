@@ -222,15 +222,20 @@ if [ -r "$state" ]; then
 		seen["$seen_key"]="$seen_at"
 	done <"$state"
 fi
+# The webhook carries only the errors that are due; stderr (above) has them all.
 fresh=0
-for key in "${keys[@]}"; do
+due_errors=()
+for i in "${!keys[@]}"; do
+	key="${keys[$i]}"
 	if [ -z "${seen[$key]:-}" ] || [ $((NOW - seen[$key])) -ge "$REALERT" ]; then
 		fresh=1
+		due_errors+=("${errors[$i]}")
 	fi
 done
 if [ "$fresh" -eq 0 ]; then
 	exit 1
 fi
+message="roster-kick ($REPO): $(printf '%s; ' "${due_errors[@]}")"
 
 if [ -n "${ALERT_WEBHOOK_URL:-}" ]; then
 	payload="$(jq -cn --arg m "$message" '{text: $m, content: $m}')"

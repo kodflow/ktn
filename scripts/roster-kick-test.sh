@@ -279,6 +279,14 @@ respond "$dir" "$PAGES" 200 "$dir/good.json"
 run_case "$dir"
 count="$(grep -c "POST $HOOK" "$dir/calls.log")"
 verdict "A, then A and B, then A again: A is not posted a second time" [ "$count" -eq 2 ]
+# The webhook carries what is due, not what is only still true: the first
+# message names A, the second only B (A was posted an instant ago).
+posts="$(grep "^POST $HOOK" "$dir/calls.log")"
+first_post="$(printf '%s\n' "$posts" | sed -n 1p)"
+second_post="$(printf '%s\n' "$posts" | sed -n 2p)"
+verdict "retention: the first message names A" grep -q "1-raw.githubusercontent.com" <<<"$first_post"
+verdict "retention: the second message names B" grep -q "2-kodflow.github.io" <<<"$second_post"
+verdict "retention: the second message leaves out A, retained" bash -c '! grep -q "1-raw.githubusercontent.com" <<<"$1"' _ "$second_post"
 
 # An error that only changes its numbers is the same error.
 dir="$(scenario stable)"
