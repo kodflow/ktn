@@ -9,7 +9,7 @@ With this plugin enabled there is nothing to install by hand. The plugin
 runs its two binaries, `ktn-linter` and `ktn-hook`, from its own data
 directory, `${CLAUDE_PLUGIN_DATA}/bin`, and never looks them up in `PATH`:
 
-- its `.mcp.json` starts `${CLAUDE_PLUGIN_DATA}/bin/ktn-linter mcp serve`;
+- the `mcpServers` key of its `plugin.json` starts `${CLAUDE_PLUGIN_DATA}/bin/ktn-linter mcp serve`;
 - its `hooks/hooks.json` runs `${CLAUDE_PLUGIN_DATA}/bin/ktn-hook` on
   `PostToolUse` (edits), `SessionStart` and `TaskCompleted`;
 - its first-use step (`hooks/first-use.json`, a `SessionStart` hook) puts

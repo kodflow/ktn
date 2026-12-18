@@ -251,7 +251,7 @@ VERSION_OUTPUT=$("$BINARY_PATH" version 2>&1) || die "Installed binary is not ru
 echo -e "${GREEN}✅ Installation verified: ${VERSION_OUTPUT}${NC}"
 
 # KTN_SKIP_MCP_CONFIG=1 stops here: the caller wires the server itself (the
-# agent plugin ships its own .mcp.json), so neither the PATH advice nor the
+# agent plugin declares it in its plugin.json), so neither the PATH advice nor the
 # edit of a .mcp.json in the current directory below applies to it.
 if [ "${KTN_SKIP_MCP_CONFIG:-}" = "1" ]; then
     exit 0
