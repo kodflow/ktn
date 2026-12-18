@@ -248,6 +248,14 @@ diff-vs-full review scope all live in `.ktn-linter.yaml`. `ktn-linter config
 --generate` documents every key inline; there is no separate reference to
 keep in sync.
 
+## Provenance
+
+Each release's archives carry a GitHub build-provenance attestation, checkable
+with `gh attestation verify <archive> -R kodflow/ktn --signer-workflow kodflow/ktn/.github/workflows/attest-release.yml`. It proves the archive was
+published by this repository's `attest-release` workflow, after the release
+signature of `checksums.txt` was verified and every archive matched it. It does
+not prove where the binary was compiled.
+
 ## License
 
 See [LICENSE](LICENSE). All rights reserved.

@@ -1,0 +1,136 @@
+# Attest the archives of each release published on this mirror.
+#
+# What the attestation proves: the archives were published by THIS workflow
+# of this repository, after the ed25519 signature of checksums.txt was verified
+# against the release anchor (the same key install.sh checks) and every archive
+# matched checksums.txt. It does NOT prove where the binary was compiled: the
+# build happens in a private repository, before the release reaches this one.
+#
+# Trigger: the mirror's release is created by the kodflow-ci app token, and an
+# event caused by an app installation token DOES start workflows (unlike
+# GITHUB_TOKEN). The release is created before its assets are uploaded, so the
+# first step waits for the full asset list rather than trusting the event.
+name: attest-release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attest (defaults to the latest release)"
+        required: false
+        type: string
+      tamper_signature:
+        description: "TEST ONLY: corrupt checksums.txt.sig before verifying; the run must fail and attest nothing"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attest-release-${{ github.event.release.tag_name || inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  # The RELEASE anchor: ed25519 public key, base64 without padding. Public.
+  # Same value as RELEASE_ANCHOR in install.sh; a rotation updates both.
+  RELEASE_ANCHOR: "5I8tBkzUovnmxzhCoW4u669uGMIJkmAF7oh+TBuT9pA"
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Resolve the tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${EVENT_TAG:-${INPUT_TAG:-}}"
+          if [ -z "$tag" ]; then
+            tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          fi
+          case "$tag" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "refusing tag: $tag" >&2; exit 1 ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Download the release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          want="checksums.txt checksums.txt.sig ktn-linter_darwin_amd64.tar.gz ktn-linter_darwin_arm64.tar.gz ktn-linter_linux_amd64.tar.gz ktn-linter_linux_arm64.tar.gz ktn-linter_windows_amd64.zip"
+          # The release exists before its assets do: wait up to 20 minutes.
+          for i in $(seq 1 40); do
+            have=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' || true)
+            missing=""
+            for f in $want; do
+              printf '%s\n' "$have" | grep -qx "$f" || missing="$missing $f"
+            done
+            [ -z "$missing" ] && break
+            echo "waiting for:$missing"
+            sleep 30
+          done
+          [ -z "$missing" ] || { echo "assets still missing:$missing" >&2; exit 1; }
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist --clobber
+          ls -l dist
+
+      - name: Tamper with the signature (test only)
+        if: ${{ inputs.tamper_signature }}
+        run: |
+          set -euo pipefail
+          # Flip the first character of the base64 signature.
+          sig=$(tr -d '\n' < dist/checksums.txt.sig)
+          first=${sig:0:1}
+          if [ "$first" = "A" ]; then new=B; else new=A; fi
+          printf '%s%s\n' "$new" "${sig:1}" > dist/checksums.txt.sig
+          echo "signature tampered for the dry run"
+
+      - name: Verify the release signature
+        run: |
+          set -euo pipefail
+          printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA%s=\n-----END PUBLIC KEY-----\n' \
+            "${RELEASE_ANCHOR%=}" > "$RUNNER_TEMP/release-anchor.pem"
+          openssl base64 -d -A -in dist/checksums.txt.sig -out "$RUNNER_TEMP/sig.bin" \
+            || { echo "checksums.txt.sig is not base64" >&2; exit 1; }
+          if ! openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/release-anchor.pem" -rawin \
+              -in dist/checksums.txt -sigfile "$RUNNER_TEMP/sig.bin" >/dev/null 2>&1; then
+            echo "The signature of checksums.txt does not verify against the release anchor: refusing to attest" >&2
+            exit 1
+          fi
+          echo "signature of checksums.txt verified (ed25519)"
+
+      - name: Verify every archive against checksums.txt
+        run: |
+          set -euo pipefail
+          cd dist
+          n=0
+          for f in ktn-linter_*.tar.gz ktn-linter_*.zip; do
+            want=$(awk -v f="$f" '$2==f || $2=="*"f {print $1}' checksums.txt)
+            [ -n "$want" ] || { echo "$f is not listed in checksums.txt" >&2; exit 1; }
+            got=$(sha256sum "$f" | awk '{print $1}')
+            [ "$want" = "$got" ] || { echo "sha256 mismatch for $f" >&2; exit 1; }
+            n=$((n+1))
+          done
+          [ "$n" -eq 5 ] || { echo "expected 5 archives, found $n" >&2; exit 1; }
+          echo "$n archives match checksums.txt"
+
+      - name: Attest the archives
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/ktn-linter_*.tar.gz
+            dist/ktn-linter_*.zip
