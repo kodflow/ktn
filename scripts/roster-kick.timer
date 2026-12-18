@@ -1,0 +1,18 @@
+# Every 15 minutes, off GitHub's scheduler. See scripts/roster-kick.service.
+[Unit]
+Description=Run the ktn roster check every 15 minutes
+
+[Timer]
+# Wall-clock minutes 2, 17, 32, 47: off the :00 mark, and off the signer's own
+# 7, 27, 47 only by a few minutes, which is harmless here: this timer reads the
+# result of the signature, it does not race it.
+OnCalendar=*:2/15
+# A host that was off or asleep runs the check once on return, not once per
+# missed slot.
+Persistent=true
+RandomizedDelaySec=30
+AccuracySec=10s
+Unit=roster-kick.service
+
+[Install]
+WantedBy=timers.target

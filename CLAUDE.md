@@ -382,3 +382,69 @@ It also answers the question the signer cannot ask about itself — when did
 signing last succeed. Its authenticity check needs the `VENDOR_PUBLIC_KEY`
 repository variable (the public half only); without it, the watch reports that
 the check could not be made rather than reporting health.
+
+## The scheduler outside GitHub
+
+Every licensed binary checks the signed roster, valid 24 hours, and
+`license-roster.yml` re-signs it on GitHub's `schedule`. That scheduler promises
+nothing: 36 signing runs happened from 1 to 17 December 2026 where about 72 a
+day were due, and one gap lasted 26 hours, past the window. The guardian, `roster-watch.yml`,
+sits on the same scheduler, so both fell together. Alerts #32, #33, #34, #43 and
+#44 are the same outage seen from inside.
+
+`scripts/roster-kick.sh` (bash 4, `curl`, `jq`, `python3` for the guardian's
+own judgement, and `openssl` when a public key is configured: the script refuses
+to start without it) runs from a host that is not GitHub's scheduler, every 15 minutes
+(`scripts/roster-kick.timer` and `.service`, a systemd timer; the install
+steps are the head of the `.service`):
+
+1. the last SUCCESSFUL scheduled or manual run of `license-roster.yml`, from the
+   API (an opened request also ends in `success` having run the `dedupe` job
+   alone, so it is not read as a signature); older than an hour, or none, it
+   starts the workflow by `workflow_dispatch` on the default
+   branch (the workflow already accepts it). A dispatch GitHub refuses is an
+   error, since nothing else would start the signature;
+2. every origin of the roster (the two the client reads, `pkg/license` of
+   ktn-linter): anything but HTTP 200, or `exp` minus now under 6 hours, is an
+   error;
+3. `.github/scripts/watch_roster.py` over what the origins served, the
+   guardian's judgement: authenticity against the public key, age, window with
+   its 12 hour margin, size, whether the origins agree, and when signing last
+   succeeded. It is stricter than step 2 on the window, so step 2 is the floor
+   that holds even if the script is replaced;
+4. any error is one message on the webhook `ALERT_WEBHOOK_URL`, as JSON with
+   `text` and `content` (Slack, Mattermost and Discord accept one of them). Each
+   error is posted once an hour (`ROSTER_REALERT_SECONDS`, one record per error in
+   the unit's `StateDirectory`; an error is told apart by its text without
+   digits, so a window shrinking by a minute is the same error): an outage lasts
+   hours, the timer fires every 15 minutes. A webhook that fails, or is not set, is said on stderr and leaves
+   the exit status at 1, so the unit shows `failed`.
+
+Exit 0 healthy, 1 an error found, 2 a setting or a tool missing: a broken timer
+is never read as a healthy roster.
+
+**What lives on the host and never in this repository.** The scheduler's host
+is the maintainer's choice, any Linux machine with systemd that does not depend
+on GitHub's scheduler. `/etc/ktn/roster-kick.env` (mode 0600, root only: systemd reads it) holds
+`GH_TOKEN` and `ALERT_WEBHOOK_URL`; `VENDOR_PUBLIC_KEY_FILE` points at the PEM (mode 0644 in a
+directory the service can traverse, `/etc/ktn` at 0755) of
+the PUBLIC half of the signing key (the repository variable of the same name).
+
+**The token's least right:** a fine-grained personal access token on this one
+repository, permission **Actions: Read and write**, and nothing else (the
+`metadata: read` every token carries is implied). It starts a workflow and reads
+the runs; it cannot push, read a secret, or touch the `licenses` branch. The
+signing key stays a secret of the workflow, never of the host.
+
+**Cutting a test origin on purpose** (to see the alert, or after changing the
+script): the origins are an environment setting, not code. Run once by hand, or
+through `systemctl edit roster-kick.service` with a `[Service]` line
+`Environment=ROSTER_ORIGINS=...`:
+
+    ROSTER_ORIGINS="https://raw.githubusercontent.com/kodflow/ktn/licenses/roster.signed.json http://127.0.0.1:9/roster.signed.json" \
+      scripts/roster-kick.sh
+
+The second origin answers nothing, so the run exits 1 and the webhook gets the
+message naming it. Remove the setting afterwards; the default list is the two real
+origins. `scripts/roster-kick-test.sh` is the fixture suite (no network, a `curl`
+of its own, bundles really signed): run it after any change.
