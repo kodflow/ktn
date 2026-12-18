@@ -3,23 +3,26 @@ name: ktn-review-pipeline
 ktn-managed: true
 ---
 
-# Pipeline — `ktn:ktn-review`
+# Pipeline — `/ktn-review`
 
 Phases run by `ktn-review-orchestrator`. Unlike `ktn-comments` (which
 discovers its own targets via `Glob`), discovery is already done by
-`ktn-linter prompt` — this pipeline consumes its output rather than
-re-deriving it.
+the MCP tool `plan` (`mcp__ktn-linter__plan` from a project's `.mcp.json`,
+`mcp__plugin_ktn_ktn-linter__plan` under the plugin) — this pipeline consumes its
+output rather than re-deriving it.
 
 ## Phase 0 — Generate
 
-Run `ktn-linter prompt [path]` (default `./...`). This (re)writes
-`.claude/plans/linter-feedback.md` and `.claude/contexts/linter-feedback.md`
-when violations exist, and reports the total violation/rule/package count.
-Zero violations means nothing to do — stop here.
+Call the MCP tool `plan` with `path` set to the
+absolute directory to review (the plan covers it and every package below it)
+and, optionally, `plan_mode`. It writes nothing: the result carries `markdown`
+(the phase-ordered plan), `files` (the plan and context documents, each with its
+relative path and content) and `total_violations`. Zero violations means
+nothing to do — stop here.
 
 ## Phase 1 — Sequence
 
-Read both generated files. Violations are already grouped by KTN phase
+Read the `files` of the result: the plan and the context document. Violations are already grouped by KTN phase
 (1-9) in the order the context file presents them. Phases 1-3
 (structural, signatures, logic) carry inter-file risk — a structural fix
 can move or delete a file another phase's violation still points at — so
@@ -71,9 +74,9 @@ retries; otherwise mark the violation `unresolved` in the report.
 
 A phase whose violations came from `NeedsRerun: true` in the context file
 (any phase that can create/move/delete files) requires a full
-`ktn-linter prompt <path>` re-generation before the next phase starts,
-not just a per-file check or a bare `ktn-linter run` (which prints
-diagnostics but never rewrites the plan/context files) — file layout may
+`plan` call again (same `path`) before the next phase starts, not just a
+per-file check or a bare `ktn-linter run` (which prints diagnostics but never
+yields a new plan) — file layout may
 have changed under later phases' feet, and the next phase's data must
 come from a fresh generation, not the one read at Phase 1.
 
@@ -82,8 +85,8 @@ come from a fresh generation, not the one read at Phase 1.
 Aggregate into the JSON summary documented in `ktn-review.md`, carrying
 forward every violation already marked `unresolved` in an earlier pass
 of this same run — its retry budget is spent, and re-running
-`ktn-linter prompt` will surface it again verbatim. Then loop: re-run
-`ktn-linter prompt [path]`; if violations remain, exclude any that match
+the `plan` tool will surface it again verbatim. Then loop: call `plan`
+again with the same `path`; if violations remain, exclude any that match
 an already-`unresolved` fingerprint — rule + file + diagnostic message,
 NOT line number: a later fix elsewhere in the same file can shift line
 numbers up or down, so a line-based fingerprint can both miss the
@@ -91,5 +94,5 @@ violation it should exclude (it moved) and wrongly exclude an unrelated
 new violation that happens to land on the old line. Resume Phase 1 on
 the rest. Stop when 0 violations remain, or when a full pass resolves
 nothing new (every remaining violation is already
-`unresolved`) — re-running prompt and resuming Phase 1 forever on a
+`unresolved`) — calling `plan` again and resuming Phase 1 forever on a
 violation that cannot converge is not progress.

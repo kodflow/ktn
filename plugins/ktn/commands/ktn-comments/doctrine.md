@@ -29,8 +29,9 @@ Source of truth: <https://go.dev/doc/comment>.
 - Doc-comment above a declaration: prefix `//`.
 - Intention comment inside a control block (if/else/switch/for/return):
   prefix `//:`. The `//:` marker distinguishes audited / AI-generated
-  intention comments from free-form human prose. KTN-COMMENT-BLOCK
-  enforces this.
+  intention comments from free-form human prose. This is a CONVENTION,
+  not an enforced rule: KTN-COMMENT-BLOCK once required it and was
+  removed, because it could compel a comment but never a useful one.
 - Persistent issue annotation: `// See: <org>/<repo>#<n> — <one-line why>`.
   Such blocks MUST NEVER be rewritten.
 - `//ktn:keep` on a comment line freezes the block above it.

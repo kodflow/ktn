@@ -13,6 +13,8 @@ allowed-tools:
   - Read
   - Edit
   - Write
+  - mcp__ktn-linter__structure
+  - mcp__plugin_ktn_ktn-linter__structure
 ---
 
 # ktn-violation-fixer — apply one fix
@@ -33,7 +35,8 @@ Rules (cf. `ktn-review/doctrine.md`):
   signature, or location — an unresolved caller is not a smaller diff,
   it's a broken build.
 - When the auditor named a `destination_file` (a structural rule like
-  `KTN-STRUCT-ONEFILE` moving code to its own file), `Write` it and
+  `KTN-STRUCT-SPLITPREFIX` or `KTN-STRUCT-COLOCATE` naming where code
+  belongs), `Write` it and
   `Edit` the violation's file to remove what moved — this is the one
   case where creating a new file is the correct minimal fix, not scope
   creep.

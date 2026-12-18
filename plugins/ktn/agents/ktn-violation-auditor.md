@@ -31,11 +31,12 @@ Process, per violation:
    resolves it): a rename, a signature change, a file split, a helper
    extraction, an added tag, etc.
 4. Note anything that looks like a DTO (see `ktn-review/doctrine.md`) —
-   DTOs change which fix shape applies for `KTN-STRUCT-ONEFILE` /
-   `KTN-STRUCT-CTOR`.
+   DTOs change which fix shape applies for `KTN-STRUCT-CTOR`.
 5. For a structural fix shape that names a target file (e.g. a
-   `KTN-STRUCT-ONEFILE` violation message that suggests where a struct
-   should move to), extract that path into `destination_file` — this is
+   `KTN-STRUCT-SPLITPREFIX` violation naming the sibling files a large
+   file should split into, or a `KTN-STRUCT-COLOCATE` violation naming
+   the file a type belongs with), extract that path into
+   `destination_file` — this is
    the one case where the fixer needs to touch a file that is neither
    the violation's own file nor a tracer-listed call site.
 

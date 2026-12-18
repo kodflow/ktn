@@ -70,8 +70,16 @@ echo -e "${YELLOW}📦 Platform: ${OS}/${ARCH} (${ASSET_NAME})${NC}"
 
 # ─────────────────────────────────────────────────────────────
 # Installation directory
+#
+# KTN_INSTALL_DIR names it outright, created when missing, with no PATH advice:
+# the agent plugin's first-use step (#1462) installs into its own data
+# directory and calls its binaries by absolute path, so nothing may land in
+# /usr/local/bin or ~/.local/bin on its behalf.
 # ─────────────────────────────────────────────────────────────
-if [ -w "/usr/local/bin" ]; then
+if [ -n "${KTN_INSTALL_DIR:-}" ]; then
+    INSTALL_DIR="$KTN_INSTALL_DIR"
+    mkdir -p "$INSTALL_DIR" || die "Cannot create ${INSTALL_DIR}"
+elif [ -w "/usr/local/bin" ]; then
     INSTALL_DIR="/usr/local/bin"
 elif [ -n "${HOME:-}" ]; then
     INSTALL_DIR="$HOME/.local/bin"
@@ -218,6 +226,23 @@ mv -f "$STAGED_BINARY" "${INSTALL_DIR}/${BINARY_NAME}" \
 
 echo -e "${GREEN}✅ Installed to ${INSTALL_DIR}/${BINARY_NAME}${NC}"
 
+# The thin hook client (#763) ships in the same archive, so the checksum
+# verified above covers it too. Installed beside ktn-linter, staged and renamed
+# the same way; an archive that predates it carries none and installs as before.
+HOOK_NAME="ktn-hook"
+[ "$BINARY_NAME" = "ktn-linter.exe" ] && HOOK_NAME="ktn-hook.exe"
+EXTRACTED_HOOK="${EXTRACT_DIR}/${HOOK_NAME}"
+if [ -f "$EXTRACTED_HOOK" ]; then
+    STAGED_HOOK=$(mktemp "${INSTALL_DIR}/${HOOK_NAME}.XXXXXX") \
+        || die "Cannot stage into ${INSTALL_DIR}"
+    cp "$EXTRACTED_HOOK" "$STAGED_HOOK" \
+        || die "Cannot stage into ${INSTALL_DIR}"
+    chmod 0755 "$STAGED_HOOK"
+    mv -f "$STAGED_HOOK" "${INSTALL_DIR}/${HOOK_NAME}" \
+        || die "Cannot install to ${INSTALL_DIR}"
+    echo -e "${GREEN}✅ Installed to ${INSTALL_DIR}/${HOOK_NAME}${NC}"
+fi
+
 # Verify the binary we just wrote, never whatever `command -v` resolves: an
 # older ktn-linter earlier in PATH would otherwise report a success that says
 # nothing about this install.
@@ -225,13 +250,20 @@ BINARY_PATH="${INSTALL_DIR}/${BINARY_NAME}"
 VERSION_OUTPUT=$("$BINARY_PATH" version 2>&1) || die "Installed binary is not runnable"
 echo -e "${GREEN}✅ Installation verified: ${VERSION_OUTPUT}${NC}"
 
+# KTN_SKIP_MCP_CONFIG=1 stops here: the caller wires the server itself (the
+# agent plugin declares it in its plugin.json), so neither the PATH advice nor the
+# edit of a .mcp.json in the current directory below applies to it.
+if [ "${KTN_SKIP_MCP_CONFIG:-}" = "1" ]; then
+    exit 0
+fi
+
 if ! command -v "$BINARY_NAME" >/dev/null 2>&1; then
     echo -e "${YELLOW}⚠️  Binary installed but not in PATH${NC}"
     echo -e "${YELLOW}   Run: export PATH=\"$INSTALL_DIR:\$PATH\"${NC}"
 fi
 
 # ─────────────────────────────────────────────────────────────
-# MCP Configuration (Auto-inject ktn-linter into mcp.json)
+# MCP Configuration (Auto-inject ktn-linter into .mcp.json)
 # Supports both "mcpServers" and "servers" top-level keys.
 # ─────────────────────────────────────────────────────────────
 configure_mcp() {
@@ -271,7 +303,7 @@ configure_mcp() {
     local ktn_config
     ktn_config=$(jq -n --arg cmd "$binary" '{
         command: $cmd,
-        args: ["serve", "--port", "7717"],
+        args: ["mcp", "serve"],
         env: {}
     }')
 
@@ -298,7 +330,7 @@ echo -e "${BLUE}═════════════════════�
 echo ""
 
 MCP_CONFIGURED=false
-for candidate in "./mcp.json" "./.vscode/mcp.json"; do
+for candidate in "./.mcp.json" "./.vscode/mcp.json"; do
     if [ -f "$candidate" ]; then
         if configure_mcp "$candidate" "$BINARY_PATH"; then
             MCP_CONFIGURED=true
@@ -307,14 +339,14 @@ for candidate in "./mcp.json" "./.vscode/mcp.json"; do
 done
 
 if [ "$MCP_CONFIGURED" = false ]; then
-    echo -e "${YELLOW}💡 No mcp.json found in current directory${NC}"
-    echo -e "${YELLOW}   To add ktn-linter as an MCP server, add this to your mcp.json:${NC}"
+    echo -e "${YELLOW}💡 No .mcp.json found in current directory${NC}"
+    echo -e "${YELLOW}   To add ktn-linter as an MCP server, add this to your .mcp.json:${NC}"
     echo ""
     echo -e "${GREEN}  {${NC}"
     echo -e "${GREEN}    \"mcpServers\": {${NC}"
     echo -e "${GREEN}      \"ktn-linter\": {${NC}"
     echo -e "${GREEN}        \"command\": \"$BINARY_PATH\",${NC}"
-    echo -e "${GREEN}        \"args\": [\"serve\", \"--port\", \"7717\"],${NC}"
+    echo -e "${GREEN}        \"args\": [\"mcp\", \"serve\"],${NC}"
     echo -e "${GREEN}        \"env\": {}${NC}"
     echo -e "${GREEN}      }${NC}"
     echo -e "${GREEN}    }${NC}"

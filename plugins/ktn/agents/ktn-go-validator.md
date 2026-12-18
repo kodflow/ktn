@@ -49,10 +49,10 @@ Process:
 
 Each invocation of this agent validates exactly one scope and returns
 exactly one JSON object. When a caller needs more than one related scope
-validated for the same edit (e.g. `ktn-comments` validating both
-`KTN-COMMENT-FUNC` and `KTN-COMMENT-BLOCK` after one rewrite), it
-dispatches this agent once per scope — never expect a single invocation
-to emit more than one JSON object.
+validated for the same edit (e.g. `KTN-COMMENT-FUNC` and
+`KTN-COMMENT-PKGDOC` after one rewrite), it dispatches this agent once
+per scope — never expect a single invocation to emit more than one JSON
+object.
 
 Output JSON ONLY:
 

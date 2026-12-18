@@ -47,21 +47,77 @@ than the language requires.
 
 ## Structural violations need extra care
 
-Rules in phase 1 (`KTN-STRUCT-ONEFILE`, `KTN-TEST-SUFFIX`, ...) can
+Rules in phase 1 (`KTN-STRUCT-COHESION`, `KTN-STRUCT-SPLITPREFIX`, ...) can
 create, move, or delete files. Any phase whose `NeedsRerun` is true in the
 context file changes the set of files/lines every later phase refers to —
 fix and re-run before trusting subsequent phase data, never work multiple
 `NeedsRerun` phases from a single stale scan.
 
+`KTN-STRUCT-PARTITION` is the package-level owner of a layout problem. It
+reports HIGH-confidence MERGES only — declarations that form one group and
+live in several files — and it reports them once per group, never once per
+declaration. When it fires, colocate the group; do not split the file it names
+in response, and do not treat it as an instruction to reorganise the package.
+
+## Structural questions the linter will not answer
+
+The MCP tool `structure` (`mcp__ktn-linter__structure`, or `mcp__plugin_ktn_ktn-linter__structure` under the plugin; `path` = the package directory) answers a question no rule does: how a package's
+declarations, and one large type's methods, divide into responsibilities. It
+is advisory throughout and nothing in it gates.
+
+Its output includes a REMAINDER: declarations the engine declined to place,
+each with a reason code and the evidence for and against every destination it
+considered. Read that section as a result, not as a gap.
+
+**An unassigned declaration is never a violation.** There is no rule for it,
+it never appears in `ktn-linter run`, and there is nothing to suppress. Do not
+invent a fix for one; do not "clean it up" by moving the declaration to its
+nearest-looking group; do not create `misc.go`, `common.go` or `helpers.go` to
+hold it. Every one of those is the shortcut the engine deliberately refused,
+and the engine refuses to bless it when a plan proposes it too.
+
+When a remainder genuinely needs resolving — a real reorganisation, with
+architectural reasons the linter cannot see:
+
+1. Call `structure` with `mode: "plan"` and `path` = the package directory —
+   a skeleton with one BLANK slot per unplaced declaration, in `document`.
+2. Fill each slot from context the linter does not have: the package's
+   documentation, its call sites, its tests, the project's conventions.
+   `DEFER` is a real answer and the right one when nothing defensible is
+   available; a blank slot means exactly that.
+3. Call `structure` with `mode: "validate"` and the filled plan, as text, in
+   the `plan` argument (no file, nothing in `/tmp`) — SUPPORTED / PLAUSIBLE /
+   CONTRADICTED per decision, plus structural faults that make the plan
+   unusable.
+4. Apply only what is not CONTRADICTED, then re-run the analysis on the code.
+   The code is the proof; the plan is thrown away.
+
+PLAUSIBLE means the engine cannot confirm the decision and sees nothing
+against it — that is a green light, not a warning. CONTRADICTED means it has
+positive evidence against it: do not apply that decision, and do not look for
+a way around it. There is no `--force`, no override flag and no configuration
+that turns a demonstrated finding off. If the engine is wrong, fix the ENGINE.
+
 ## DTO convention
 
-A struct targeted by `KTN-STRUCT-ONEFILE` or `KTN-STRUCT-CTOR` may be a
-DTO (serialization boundary type). Check for a `dto:"..."` tag or a
-`json:`/`yaml:`/`xml:` tag, or a name ending in `DTO`, `Request`,
-`Response`, `Params`, `Input`, `Output`, `Payload`, `Message`, `Event`,
-`Command`, or `Query` before assuming a constructor or single-struct-file
-split is the right fix — DTOs are exempt from both rules by design, not by
-suppression.
+Group DTOs by conversation, not one per file and not by direction. A
+request and its response are read together and change together:
+
+```
+user.go         domain type and its methods
+user_wire.go    every request/response/params DTO for that domain
+user_mapper.go  DTO <-> domain conversion, when non-trivial
+```
+
+A struct targeted by `KTN-STRUCT-CTOR` may be a DTO (serialization
+boundary type). Check for a `json:`/`yaml:`/`xml:` tag, or a name ending
+in `DTO`, `Request`, `Response`, `Params`, `Input`, `Output`, `Payload`,
+`Message`, `Event`, `Command`, or `Query`, before assuming a constructor
+is the right fix — DTOs are exempt by design, not by suppression.
+
+There is no `dto:` tag in this project. It was removed in #227. Never add
+a struct tag to satisfy a linter: tags describe the wire format, not the
+file layout.
 
 ## Verbosity
 

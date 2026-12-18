@@ -28,12 +28,12 @@ For every Go file in scope:
 1. Spawn `ktn-comment-auditor` (read-only) and `ktn-issue-tracer` in
    parallel.
 2. With their reports, spawn `ktn-comment-writer` to apply edits.
-3. Dispatch `ktn-go-validator` scoped to `KTN-COMMENT-FUNC`. If the file
-   also had block-intention rewrites, dispatch it a second time scoped to
-   `KTN-COMMENT-BLOCK` — one invocation validates one scope and returns
-   one JSON object, never both at once. If either returns diagnostics,
-   loop back to `ktn-comment-writer` with them as feedback (max 2 retries
-   per file).
+3. Dispatch `ktn-go-validator` scoped to `KTN-COMMENT-FUNC`. If it
+   returns diagnostics, loop back to `ktn-comment-writer` with them as
+   feedback (max 2 retries per file). Note that `//:` block-intention
+   rewrites are NOT machine-validated: KTN-COMMENT-BLOCK, which used to
+   check them, was removed from the registry, and a pass scoped to it
+   would succeed on any content at all. The writer carries that one.
 
 You MUST NOT edit code yourself — your role is dispatch + aggregation;
 this is enforced by your own tool grant, not just this instruction.
