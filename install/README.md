@@ -1,66 +1,88 @@
 # Installing ktn-linter
 
-This is the procedure the `ktn:ktn` plugin skill follows. It exists as a
+This is the reference the `ktn:ktn` plugin skill points to. It exists as a
 standalone document, not inline in the skill, so the steps stay correct even
 if the skill's own wording drifts — read this first if the two ever disagree.
 
-There are two things to set up, and they're independent:
+There are two ways to run ktn-linter with the agent, and they do not mix:
 
-1. **The `ktn-linter` binary** — same install regardless of scope.
-2. **Where it's wired into Claude Code** — host-wide (this plugin's own
-   `.mcp.json`) or project-scoped (`mcp.json` + edit-time hooks local to one
-   working tree). This is the actual "project vs host" decision.
+1. **The plugin** (`/plugin install ktn`): nothing else to install.
+2. **Without the plugin**: install the binary, then wire it per user and
+   per project.
 
-## 1. Get the binary
+## 1. With the plugin
+
+The plugin carries its own wiring and fetches its own binaries:
+
+- the `mcpServers` entry of `plugins/ktn/.claude-plugin/plugin.json` starts `${CLAUDE_PLUGIN_DATA}/bin/ktn-linter mcp serve` (the plugin ships no `.mcp.json`);
+- `plugins/ktn/hooks/hooks.json` runs `${CLAUDE_PLUGIN_DATA}/bin/ktn-hook` as
+  command hooks on `PostToolUse` (`Edit|Write`), `SessionStart` and
+  `TaskCompleted`;
+- `plugins/ktn/hooks/first-use.json` runs `plugins/ktn/scripts/first-use.sh`
+  at session start. When `ktn-linter` or `ktn-hook` is missing from
+  `${CLAUDE_PLUGIN_DATA}/bin`, it runs the plugin's copy of `install.sh`
+  into that directory: latest release of this repository, archive verified
+  against `checksums.txt` before extraction, nothing installed on a
+  mismatch, nothing written outside `${CLAUDE_PLUGIN_DATA}`. Its log is
+  `${CLAUDE_PLUGIN_DATA}/first-use.log`.
+
+These files are generated from the ktn-linter release they were published
+with and must not be edited here: the release workflow republishes them and
+fails when a published byte differs from its source.
+
+On the very first session the MCP server can start before the binaries are
+there and show as failed in `/mcp`; reconnect it there, or start a new
+session, once `${CLAUDE_PLUGIN_DATA}/bin/ktn-linter version` answers.
+
+Upgrade with `"${CLAUDE_PLUGIN_DATA}/bin/ktn-linter" upgrade`; the first-use
+step only installs what is missing.
+
+## 2. Without the plugin
+
+### The binary
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/kodflow/ktn/main/install.sh | bash
 ```
 
 Resolves the latest release, verifies the archive against `checksums.txt`
-before extracting, and installs into `/usr/local/bin` when writable, falling
-back to `~/.local/bin` otherwise (see `install.sh` at the root of this repo
-for the exact platform/checksum logic).
-
-If you're working inside the `ktn-linter` source tree itself (private repo,
-not this one), `make build` produces `builds/ktn-linter` instead — put that
-on `PATH` and skip the installer.
+before extracting, and installs `ktn-linter` and `ktn-hook` into
+`/usr/local/bin` when writable, falling back to `~/.local/bin` otherwise (see
+`install.sh` at the root of this repository for the exact platform and
+checksum logic). `install-verified.sh` also verifies the signature of
+`checksums.txt`.
 
 Already installed? Use `ktn-linter upgrade` rather than rerunning the
-installer — it's the same checksum-verified replacement in place, and it
+installer — it is the same checksum-verified replacement in place, and it
 additionally retries via a non-interactive `sudo -n` when the install
 directory itself needs elevated rights to replace (a root-owned
 `/usr/local/bin` being the common case). `-n` never prompts: with no cached
 credential or passwordless rule, it fails fast with a clear error instead of
 hanging.
 
-## 2. Decide the scope
+### The hooks, once per user
 
-Check for a `.claude/` directory in the current working tree.
+```bash
+ktn-linter hook install
+```
 
-- **No `.claude/` → host scope. Nothing left to do beyond the plugin itself.**
-  Once `/plugin install ktn` has run, this plugin's `plugins/ktn/.mcp.json`
-  registers `ktn-linter serve` at user scope — no per-project file, no
-  per-project step. That registration only takes effect for someone who has
-  actually installed the plugin; it is not something the binary install
-  alone provides.
-- **`.claude/` present → project scope.** Run this from the project root:
+Writes the command hooks that run `ktn-hook` (by its absolute path, never a
+name looked up in `PATH`) into `~/.claude/settings.json`: `PostToolUse`,
+`SessionStart`, `TaskCompleted`. A second run writes nothing; entries an
+older release wrote are replaced in place, every other entry keeps its bytes.
 
-  ```bash
-  ktn-linter mcp install
-  ```
+### The MCP server, per project
 
-  This is what host scope does *not* give you: a project-local `mcp.json`
-  entry (idempotent — it only adds the entry if missing, existing config is
-  left alone) **and** the Pre/PostToolUse HTTP hooks in
-  `.claude/settings.json` that enforce KTN rules as files are edited, not
-  just when something later runs `ktn-linter run`. The plugin's global MCP
-  registration has no way to install hooks into a specific project's
-  `.claude/settings.json`, which is why project scope is a separate step
-  instead of something the plugin could do on its own.
+From the project root:
 
-  Flags: `--port <n>` (default 7717) to avoid a collision with another
-  daemon; `--no-hooks` to wire the MCP server without the edit-time hooks.
+```bash
+ktn-linter mcp install
+```
+
+Writes the `ktn-linter` entry of the project's `.mcp.json`, launched as
+`ktn-linter mcp serve`. Idempotent: an existing entry is left alone, every
+other entry keeps its bytes. `--no-hooks` skips the hooks it would otherwise
+add to `.claude/settings.json`.
 
 ## 3. Verify
 
@@ -68,7 +90,7 @@ Check for a `.claude/` directory in the current working tree.
 ktn-linter version
 ```
 
-In Claude Code, run `/mcp` and confirm `ktn-linter` shows as connected. If
-the binary is installed but `/mcp` doesn't see it, the install landed
-somewhere not on the `PATH` this Claude Code process resolves — re-check
-step 1's install directory against `echo "$PATH"` rather than reinstalling.
+In the agent, run `/mcp` and confirm `ktn-linter` shows as connected. If the
+binary is installed but `/mcp` does not see it, the install landed somewhere
+not on the `PATH` the agent resolves — re-check the install directory
+against `echo "$PATH"` rather than reinstalling.

@@ -3,7 +3,7 @@ name: ktn-comments-pipeline
 ktn-managed: true
 ---
 
-# Pipeline — `ktn:ktn-comments`
+# Pipeline — `ktn-linter skill comments`
 
 Sequential phases run by the orchestrator (`ktn-orchestrator` agent).
 
@@ -44,11 +44,11 @@ Dispatch `ktn-comment-writer` with edit access. The writer:
 ## Phase 5 — Validate
 
 For each file touched, dispatch `ktn-go-validator` scoped to
-`KTN-COMMENT-FUNC`. If the file also had `//:` block-intention rewrites
-(Phase 4), dispatch it a second time scoped to `KTN-COMMENT-BLOCK` — one
-invocation validates one scope and returns one JSON object, never both
-at once. If either returns diagnostics, hand the file back to
-`ktn-comment-writer` with them as feedback. Up to two retries; otherwise
+`KTN-COMMENT-FUNC`. If it returns diagnostics, hand the file back to
+`ktn-comment-writer` with them as feedback. Phase 4's `//:`
+block-intention rewrites get no second pass: KTN-COMMENT-BLOCK was
+removed from the registry, so scoping a run to it would report nothing
+and the step would pass on any content at all. Up to two retries; otherwise
 mark the file as unresolved in the report.
 
 ## Phase 6 — Report

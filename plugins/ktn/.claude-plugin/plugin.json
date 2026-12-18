@@ -1,8 +1,18 @@
 {
-  "name": "ktn",
-  "version": "1.1.0",
-  "description": "ktn-linter MCP server registration, the ktn:ktn install/upgrade skill, and the ktn:ktn-review and ktn:ktn-comments violation-fix commands.",
   "author": {
     "name": "kodflow"
-  }
+  },
+  "description": "ktn-linter for the agent: its MCP server, its edit-time and session hooks, the ktn:ktn install skill, and the ktn:ktn-review and ktn:ktn-comments commands. The binaries are downloaded from the public release on first use, checksum-verified, into the plugin's data directory.",
+  "hooks": "./hooks/first-use.json",
+  "mcpServers": {
+    "ktn-linter": {
+      "args": [
+        "mcp",
+        "serve"
+      ],
+      "command": "${CLAUDE_PLUGIN_DATA}/bin/ktn-linter",
+      "env": {}
+    }
+  },
+  "name": "ktn"
 }

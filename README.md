@@ -195,15 +195,16 @@ This repository also serves as a Claude Code plugin marketplace:
 ```
 
 The plugin registers the `ktn-linter` MCP server (live diagnostics as you
-edit) and installs three things:
+edit) and its command hooks (edits, session start, task completion). On the
+first session it downloads the `ktn-linter` and `ktn-hook` binaries of the
+latest release here, verified against `checksums.txt`, into its own data
+directory; nothing is installed on `PATH`. It also brings:
 
-- The `ktn:ktn` skill, which gets the binary itself onto `PATH` and, for a
-  project that wants its own edit-time enforcement hooks rather than
-  relying on the plugin alone, wires it locally. See
-  [`install/README.md`](install/README.md) for the exact procedure.
-- `ktn:ktn-review [path]` — reviews and fixes violations across all 446
-  rules, phase by phase, using the plan `ktn-linter prompt` already
-  generates.
+- The `ktn:ktn` skill, which checks, repairs or upgrades that installation.
+  See [`install/README.md`](install/README.md) for the procedure, with and
+  without the plugin.
+- `ktn:ktn-review [path]` — reviews and fixes violations phase by phase,
+  using the plan the MCP tool `plan` generates.
 - `ktn:ktn-comments [path]` — refactors Go doc-comments to the canonical
   `go.dev/doc/comment` style.
 

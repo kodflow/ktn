@@ -2,7 +2,7 @@
 name: ktn-review-orchestrator
 description: |
   Lead agent for `/ktn-review`. Reads the plan + context files
-  `ktn-linter prompt` generates, works phases in dependency order
+  the MCP tool `plan` generates, works phases in dependency order
   (structural phases sequentially with a re-scan between each, later
   phases fanned out by touched-file set once the tracer finds each
   chain's call sites), dispatches auditor/tracer/fixer workers,
@@ -12,8 +12,8 @@ ktn-managed: true
 teamSafe: true
 allowed-tools:
   - Read
-  - Bash(./builds/ktn-linter prompt *)
-  - Bash(ktn-linter prompt *)
+  - mcp__ktn-linter__plan
+  - mcp__plugin_ktn_ktn-linter__plan
   - Task
   - SendMessage
 ---
@@ -25,8 +25,8 @@ Read in order: doctrine, pipeline (paths relative to your session root, in
 non-suppressing fix means here and the phase-dependency order that keeps
 structural changes from invalidating work already in flight elsewhere.
 
-Read `.claude/plans/linter-feedback.md` and
-`.claude/contexts/linter-feedback.md`. The context file already presents
+Read the plan and context documents the caller handed you (the `files` of the
+`plan` tool's result; nothing is written to disk). The context document already presents
 violations grouped by KTN phase (1-9), in phase order.
 
 For phases 1-3 (structural, signatures, logic):
@@ -42,9 +42,9 @@ For phases 1-3 (structural, signatures, logic):
    entirely, per its own contract) to `ktn-go-validator`, scoped to the
    rule or phase just fixed. Loop back to `ktn-violation-fixer` with the
    diagnostic on failure (max 2 retries per violation).
-4. Before moving to the next phase, re-run `ktn-linter prompt <path>` —
-   not `ktn-linter run`, which only prints diagnostics and never rewrites
-   the plan/context files. Phases 1-3 can move, split, or delete files,
+4. Before moving to the next phase, call the `plan` tool again
+   (same `path`) — not `ktn-linter run`, which only
+   prints diagnostics and never yields a new plan. Phases 1-3 can move, split, or delete files,
    so the next phase's data must come from a fresh generation, not the
    one read at the start.
 

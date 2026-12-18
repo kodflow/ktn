@@ -8,7 +8,7 @@
     {
       "name": "ktn",
       "source": "./plugins/ktn",
-      "description": "Wires the ktn-linter MCP server into Claude Code; includes the ktn:ktn skill that installs or upgrades the ktn-linter binary, ktn:ktn-review to review and fix violations across all 446 rules, and ktn:ktn-comments to refactor Go doc-comments to the canonical style."
+      "description": "Wires the ktn-linter MCP server and its hooks into the agent; installs the ktn-linter and ktn-hook binaries on first use from the public release, checksum-verified; includes the ktn:ktn skill, ktn:ktn-review to review and fix violations phase by phase, and ktn:ktn-comments to refactor Go doc-comments to the canonical style."
     }
   ]
 }
