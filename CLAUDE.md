@@ -392,13 +392,16 @@ day were due, and one gap lasted 26 hours, past the window. The guardian, `roste
 sits on the same scheduler, so both fell together. Alerts #32, #33, #34, #43 and
 #44 are the same outage seen from inside.
 
-`scripts/roster-kick.sh` (bash, `curl`, `jq`, and `python3` for the guardian's
-own judgement) runs from a host that is not GitHub's scheduler, every 15 minutes
+`scripts/roster-kick.sh` (bash 4, `curl`, `jq`, `python3` for the guardian's
+own judgement, and `openssl` when a public key is configured: the script refuses
+to start without it) runs from a host that is not GitHub's scheduler, every 15 minutes
 (`scripts/roster-kick.timer` and `.service`, a systemd timer; the install
 steps are the head of the `.service`):
 
-1. the last SUCCESSFUL run of `license-roster.yml`, from the API; older than an
-   hour, or none, it starts the workflow by `workflow_dispatch` on the default
+1. the last SUCCESSFUL scheduled or manual run of `license-roster.yml`, from the
+   API (an opened request also ends in `success` having run the `dedupe` job
+   alone, so it is not read as a signature); older than an hour, or none, it
+   starts the workflow by `workflow_dispatch` on the default
    branch (the workflow already accepts it). A dispatch GitHub refuses is an
    error, since nothing else would start the signature;
 2. every origin of the roster (the two the client reads, `pkg/license` of
@@ -410,10 +413,11 @@ steps are the head of the `.service`):
    succeeded. It is stricter than step 2 on the window, so step 2 is the floor
    that holds even if the script is replaced;
 4. any error is one message on the webhook `ALERT_WEBHOOK_URL`, as JSON with
-   `text` and `content` (Slack, Mattermost and Discord accept one of them). The
-   same message is not posted again for an hour (`ROSTER_REALERT_SECONDS`, state
-   in the unit's `StateDirectory`): an outage lasts hours, the timer fires every
-   15 minutes. A webhook that fails, or is not set, is said on stderr and leaves
+   `text` and `content` (Slack, Mattermost and Discord accept one of them). Each
+   error is posted once an hour (`ROSTER_REALERT_SECONDS`, one record per error in
+   the unit's `StateDirectory`; an error is told apart by its text without
+   digits, so a window shrinking by a minute is the same error): an outage lasts
+   hours, the timer fires every 15 minutes. A webhook that fails, or is not set, is said on stderr and leaves
    the exit status at 1, so the unit shows `failed`.
 
 Exit 0 healthy, 1 an error found, 2 a setting or a tool missing: a broken timer
@@ -421,8 +425,9 @@ is never read as a healthy roster.
 
 **What lives on the host and never in this repository.** The scheduler's host
 is the maintainer's choice, any Linux machine with systemd that does not depend
-on GitHub's scheduler. `/etc/ktn/roster-kick.env` (mode 0600) holds
-`GH_TOKEN` and `ALERT_WEBHOOK_URL`; `VENDOR_PUBLIC_KEY_FILE` points at the PEM of
+on GitHub's scheduler. `/etc/ktn/roster-kick.env` (mode 0600, root only: systemd reads it) holds
+`GH_TOKEN` and `ALERT_WEBHOOK_URL`; `VENDOR_PUBLIC_KEY_FILE` points at the PEM (mode 0644 in a
+directory the service can traverse, `/etc/ktn` at 0755) of
 the PUBLIC half of the signing key (the repository variable of the same name).
 
 **The token's least right:** a fine-grained personal access token on this one

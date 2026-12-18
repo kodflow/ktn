@@ -56,7 +56,9 @@ chmod +x "$work/bin/curl"
 
 RAW=https://raw.githubusercontent.com/kodflow/ktn/licenses/roster.signed.json
 PAGES=https://kodflow.github.io/ktn/roster.signed.json
-RUNS="https://api.github.com/repos/kodflow/ktn/actions/workflows/license-roster.yml/runs?status=success&per_page=1"
+RUNS_BASE="https://api.github.com/repos/kodflow/ktn/actions/workflows/license-roster.yml/runs?status=success"
+RUNS="$RUNS_BASE&event=schedule&per_page=1"
+RUNS_MANUAL="$RUNS_BASE&event=workflow_dispatch&per_page=1"
 REPOURL=https://api.github.com/repos/kodflow/ktn
 DISPATCH=https://api.github.com/repos/kodflow/ktn/actions/workflows/license-roster.yml/dispatches
 HOOK=https://hooks.example.test/T0/secret-path
@@ -79,14 +81,19 @@ respond() {
 	if [ -n "${4:-}" ]; then cp "$4" "$1/resp/$key.body"; else : >"$1/resp/$key.body"; fi
 }
 
-# set_runs DIR AGE|none — the last successful run is AGE seconds old, or none.
+# set_runs DIR AGE|none [MANUAL-AGE|none] — the last successful scheduled run
+# is AGE seconds old, or none; likewise the last one started by hand.
 set_runs() {
-	if [ "$2" = none ]; then
-		printf '{"workflow_runs":[]}' >"$1/runs.json"
-	else
-		printf '{"workflow_runs":[{"updated_at":"%s"}]}' "$(iso $((NOW - $2)))" >"$1/runs.json"
-	fi
-	respond "$1" "$RUNS" 200 "$1/runs.json"
+	local url ages=("$2" "${3:-none}") urls=("$RUNS" "$RUNS_MANUAL") i
+	for i in 0 1; do
+		url="${urls[$i]}"
+		if [ "${ages[$i]}" = none ]; then
+			printf '{"workflow_runs":[]}' >"$1/runs-$i.json"
+		else
+			printf '{"workflow_runs":[{"updated_at":"%s"}]}' "$(iso $((NOW - ages[i])))" >"$1/runs-$i.json"
+		fi
+		respond "$1" "$url" 200 "$1/runs-$i.json"
+	done
 }
 
 # scenario NAME — a fresh world: healthy by default. Prints its directory.
@@ -95,9 +102,8 @@ scenario() {
 	local dir="$work/$1"
 	mkdir -p "$dir/resp" "$dir/state"
 	bundle "$dir/good.json" "$work/key.pem" $((NOW - 1800)) $((NOW + 86400 - 1800))
-	printf '{"workflow_runs":[{"updated_at":"%s"}]}' "$(iso $((NOW - 1200)))" >"$dir/runs.json"
+	set_runs "$dir" 1200
 	printf '{"default_branch":"main"}' >"$dir/repo.json"
-	respond "$dir" "$RUNS" 200 "$dir/runs.json"
 	respond "$dir" "$REPOURL" 200 "$dir/repo.json"
 	respond "$dir" "$DISPATCH" 204
 	respond "$dir" "$RAW" 200 "$dir/good.json"
@@ -167,6 +173,11 @@ run_case "$dir"
 verdict "dispatch refused: exit 1 naming it" status_is 1
 verdict "dispatch refused: message names the dispatch" output_has "could not dispatch license-roster.yml"
 verdict "dispatch refused: the webhook is told" called "$dir" "POST $HOOK"
+
+dir="$(scenario manual-run-counts)"
+set_runs "$dir" 7200 600
+run_case "$dir"
+verdict "a recent manual run counts as the last signature: no dispatch" not_called "$dir" "POST $DISPATCH"
 
 dir="$(scenario api-down)"
 respond "$dir" "$RUNS" 500
@@ -253,10 +264,45 @@ run_case "$dir"
 run_case "$dir"
 count="$(grep -c "POST $HOOK" "$dir/calls.log")"
 verdict "the same error twice within the hour: one message" [ "$count" -eq 1 ]
-rm -f "$dir/state/last-alert"
+rm -f "$dir/state/alerts"
 run_case "$dir"
 count="$(grep -c "POST $HOOK" "$dir/calls.log")"
 verdict "without the memory of it: posted again" [ "$count" -eq 2 ]
+
+# One record per error: A, then A and B, then A alone again stays quiet.
+dir="$(scenario retention)"
+respond "$dir" "$RAW" 404
+run_case "$dir"
+respond "$dir" "$PAGES" 404
+run_case "$dir"
+respond "$dir" "$PAGES" 200 "$dir/good.json"
+run_case "$dir"
+count="$(grep -c "POST $HOOK" "$dir/calls.log")"
+verdict "A, then A and B, then A again: A is not posted a second time" [ "$count" -eq 2 ]
+
+# An error that only changes its numbers is the same error.
+dir="$(scenario stable)"
+bundle "$dir/short.json" "$work/key.pem" $((NOW - 3600)) $((NOW + 5 * 3600))
+respond "$dir" "$RAW" 200 "$dir/short.json"
+respond "$dir" "$PAGES" 200 "$dir/short.json"
+run_case "$dir"
+bundle "$dir/shorter.json" "$work/key.pem" $((NOW - 3600)) $((NOW + 5 * 3600 - 900))
+respond "$dir" "$RAW" 200 "$dir/shorter.json"
+respond "$dir" "$PAGES" 200 "$dir/shorter.json"
+run_case "$dir"
+count="$(grep -c "POST $HOOK" "$dir/calls.log")"
+verdict "the same shrinking window twice: one message" [ "$count" -eq 1 ]
+
+# Two origins that differ by their query are two origins, and `=` is safe.
+dir="$(scenario queries)"
+respond "$dir" "$RAW?x=1" 200 "$dir/good.json"
+respond "$dir" "$RAW?x=2" 200 "$dir/good.json"
+status=0
+output="$(FAKE="$dir" PATH="$work/bin:$PATH" GH_TOKEN=t ALERT_WEBHOOK_URL="$HOOK" ROSTER_STATE_DIR="$dir/state" \
+	VENDOR_PUBLIC_KEY="$(cat "$work/pub.pem")" ROSTER_WATCH_SCRIPT="$HERE/../.github/scripts/watch_roster.py" \
+	ROSTER_ORIGINS="$RAW?x=1 $RAW?x=2" "$SUT" 2>&1)" || status=$?
+verdict "origins that differ by a query with an equals sign: healthy" status_is 0
+verdict "origins that differ by a query: both fetched" called "$dir" "GET $RAW?x=2"
 
 # Configuration.
 status=0

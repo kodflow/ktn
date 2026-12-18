@@ -2,8 +2,9 @@
 #
 # Install on a host that is NOT GitHub's scheduler:
 #   git clone https://github.com/kodflow/ktn /opt/ktn
-#   install -d -m 0750 /etc/ktn
-#   install -m 0600 /dev/null /etc/ktn/roster-kick.env   # then fill it, below
+#   install -d -m 0755 /etc/ktn                          # traversable: the service runs as a DynamicUser
+#   install -m 0600 /dev/null /etc/ktn/roster-kick.env   # root only: systemd reads it, not the service
+#   install -m 0644 vendor.pub /etc/ktn/vendor.pub       # the PUBLIC key, which the service must read
 #   cp scripts/roster-kick.service scripts/roster-kick.timer /etc/systemd/system/
 #   systemctl daemon-reload && systemctl enable --now roster-kick.timer
 #

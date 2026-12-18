@@ -21,7 +21,8 @@
 #   4. on any error posts one message to the webhook ALERT_WEBHOOK_URL.
 #
 # It writes nothing to the repository and signs nothing: its token may only
-# start a workflow. Needs bash, curl, jq and python3.
+# start a workflow. Needs bash, curl, jq and python3, and openssl when a
+# public key is configured.
 #
 # Configuration, all from the environment — the token and the webhook address
 # are never written in this repository:
@@ -63,6 +64,11 @@ for tool in curl jq python3; do
 		exit 2
 	fi
 done
+# The guardian verifies the signature with openssl, and only when a key is set.
+if { [ -n "${VENDOR_PUBLIC_KEY:-}" ] || [ -n "${VENDOR_PUBLIC_KEY_FILE:-}" ]; } && ! command -v openssl >/dev/null 2>&1; then
+	echo "roster-kick: openssl is required to verify the signature and was not found" >&2
+	exit 2
+fi
 if [ -z "${GH_TOKEN:-}" ]; then
 	echo "roster-kick: GH_TOKEN is not set (Actions: write on $REPO)" >&2
 	exit 2
@@ -88,19 +94,29 @@ api() {
 	fi
 }
 
-# 1. The last signature that succeeded.
+# 1. The last signature that succeeded. A successful run of this workflow is
+# not always a signature: an opened request runs the `dedupe` job alone and
+# still concludes `success`. A scheduled run, or one started by hand, always
+# signs, so the newest of those two is what is read. A label that signed in
+# between only makes the next dispatch an extra, harmless re-signature.
 last_success=""
-api GET "/repos/$REPO/actions/workflows/$WORKFLOW/runs?status=success&per_page=1"
-if [ "$(cat "$work/api.code")" = 200 ]; then
-	last_success="$(jq -r '.workflow_runs[0].updated_at // empty' "$work/api.body")"
-else
-	errors+=("could not read the runs of $WORKFLOW (HTTP $(cat "$work/api.code")): the last signature is unknown")
-fi
+for event in schedule workflow_dispatch; do
+	api GET "/repos/$REPO/actions/workflows/$WORKFLOW/runs?status=success&event=$event&per_page=1"
+	if [ "$(cat "$work/api.code")" = 200 ]; then
+		found="$(jq -r '.workflow_runs[0].updated_at // empty' "$work/api.body")"
+		# ISO 8601 UTC sorts as text.
+		if [[ "$found" > "$last_success" ]]; then
+			last_success="$found"
+		fi
+	else
+		errors+=("could not read the $event runs of $WORKFLOW (HTTP $(cat "$work/api.code")): the last signature is unknown")
+	fi
+done
 
 stale=0
 if [ -z "$last_success" ]; then
 	stale=1
-	[ "${#errors[@]}" -gt 0 ] || errors+=("no successful run of $WORKFLOW was found")
+	[ "${#errors[@]}" -gt 0 ] || errors+=("no successful scheduled or manual run of $WORKFLOW was found")
 else
 	last_epoch="$(jq -rn --arg t "$last_success" '$t | fromdateiso8601' 2>/dev/null || echo 0)"
 	if [ $((NOW - last_epoch)) -gt "$MAX_AGE" ]; then
@@ -129,7 +145,9 @@ for url in $ORIGINS; do
 	index=$((index + 1))
 	file="$work/origin-$index.json"
 	code="$(curl -sS --max-time 30 -o "$file" -w '%{http_code}' "$url" 2>/dev/null || echo 000)"
-	name="$(printf '%s' "$url" | sed -E 's#^[a-z]+://##; s#\?.*$##')"
+	# The guardian splits its arguments at the first `=` and keys them by name:
+	# a name with none, and unique per origin, whatever the URLs look like.
+	name="$index-$(printf '%s' "$url" | sed -E 's#^[a-z]+://##; s#\?.*$##; s#=#_#g')"
 	if [ "$code" != 200 ]; then
 		errors+=("origin $name answered HTTP $code instead of 200")
 		: >"$file"
@@ -159,7 +177,16 @@ if [ -f "$WATCH" ]; then
 		REPORT_PATH="$report" RUNNER_TEMP="$work" GITHUB_OUTPUT='' \
 		python3 -I "$WATCH" "${served[@]}" 2>"$work/watch.err")"; then
 		if printf '%s\n' "$watched" | grep -qx 'alarm=true'; then
-			errors+=("the watch judged the served roster unhealthy: $(grep '^- ' "$report" 2>/dev/null | tr '\n' ' ')")
+			# One error per finding (the bullets before "What to check"), so that
+			# each is told apart, and remembered, on its own.
+			found_any=0
+			while IFS= read -r finding; do
+				errors+=("the watch: ${finding#- }")
+				found_any=1
+			done < <(awk '/^## /{exit} /^- /{print}' "$report" 2>/dev/null)
+			if [ "$found_any" -eq 0 ]; then
+				errors+=("the watch judged the served roster unhealthy and left no finding to read")
+			fi
 		fi
 	else
 		errors+=("watch_roster.py failed: $(head -c 300 "$work/watch.err")")
@@ -171,23 +198,38 @@ fi
 # 4. Healthy, or one message.
 if [ "${#errors[@]}" -eq 0 ]; then
 	echo "roster-kick: healthy (last signature $last_success, ${index} origin(s) answered 200)"
-	rm -f "$STATE_DIR/last-alert" 2>/dev/null
+	rm -f "$STATE_DIR/alerts" 2>/dev/null
 	exit 0
 fi
 
 message="roster-kick ($REPO): $(printf '%s; ' "${errors[@]}")"
 printf '%s\n' "$message" >&2
 
-# The same message is not posted again before ROSTER_REALERT_SECONDS: an
-# outage lasts hours and the timer fires every 15 minutes. A different message
-# is posted at once, and the first one always is.
-digest="$(printf '%s' "$message" | cksum | cut -d' ' -f1)"
-state="$STATE_DIR/last-alert"
+# An error is posted once per ROSTER_REALERT_SECONDS: an outage lasts hours and
+# the timer fires every 15 minutes. What identifies an error is its text without
+# the digits, so a window that shrinks by a minute between two ticks is still the
+# same error, and one record per error is kept, so one that returns after
+# another came and went is still known. A new error is posted at once, and the
+# first one always is. An error that is gone is forgotten.
+state="$STATE_DIR/alerts"
+keys=()
+for error in "${errors[@]}"; do
+	keys+=("$(printf '%s' "$error" | tr -d '0-9' | cksum | cut -d' ' -f1)")
+done
+declare -A seen
 if [ -r "$state" ]; then
-	read -r seen_digest seen_at <"$state" || true
-	if [ "${seen_digest:-}" = "$digest" ] && [ $((NOW - ${seen_at:-0})) -lt "$REALERT" ]; then
-		exit 1
+	while read -r seen_key seen_at; do
+		seen["$seen_key"]="$seen_at"
+	done <"$state"
+fi
+fresh=0
+for key in "${keys[@]}"; do
+	if [ -z "${seen[$key]:-}" ] || [ $((NOW - seen[$key])) -ge "$REALERT" ]; then
+		fresh=1
 	fi
+done
+if [ "$fresh" -eq 0 ]; then
+	exit 1
 fi
 
 if [ -n "${ALERT_WEBHOOK_URL:-}" ]; then
@@ -196,7 +238,19 @@ if [ -n "${ALERT_WEBHOOK_URL:-}" ]; then
 		-H 'Content-Type: application/json' -d "$payload" "$ALERT_WEBHOOK_URL" 2>/dev/null || echo 000)"
 	case "$code" in
 	2??)
-		mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s %s\n' "$digest" "$NOW" >"$state" 2>/dev/null
+		# Every error present now is recorded: those just posted at NOW, the
+		# others keep the time they were posted.
+		if mkdir -p "$STATE_DIR" 2>/dev/null; then
+			: >"$state.new"
+			for key in "${keys[@]}"; do
+				if [ -z "${seen[$key]:-}" ] || [ $((NOW - seen[$key])) -ge "$REALERT" ]; then
+					printf '%s %s\n' "$key" "$NOW" >>"$state.new"
+				else
+					printf '%s %s\n' "$key" "${seen[$key]}" >>"$state.new"
+				fi
+			done
+			mv "$state.new" "$state"
+		fi
 		;;
 	*) echo "roster-kick: the webhook answered HTTP $code: the alert was NOT delivered" >&2 ;;
 	esac
