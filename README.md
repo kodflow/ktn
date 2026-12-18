@@ -250,4 +250,4 @@ keep in sync.
 
 ## License
 
-MIT
+See [LICENSE](LICENSE). All rights reserved.
