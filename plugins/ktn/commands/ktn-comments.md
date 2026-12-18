@@ -3,12 +3,14 @@ name: ktn-comments
 description: |
   Refactor Go doc-comments to the canonical go.dev/doc/comment style.
   Drops Javadoc-style Params:/Returns: blocks. Preserves `//:` intention
-  markers and `See: <repo>#<n>` issue annotations. Run via `ktn-linter
-  skill comments [path]`.
+  markers and `See: <repo>#<n>` issue annotations.
+  Run via `/ktn-comments [path]` when installed in a project,
+  `/ktn:ktn-comments [path]` under the plugin, or `ktn-linter skill
+  comments [path]`.
 ktn-managed: true
 ---
 
-# /ktn-comments — Go Doc Comment Refactor (KTN doctrine)
+# /ktn-comments (plugin: /ktn:ktn-comments) — Go Doc Comment Refactor (KTN doctrine)
 
 Read the doctrine in `ktn-comments/doctrine.md` then walk the target
 path. For every Go declaration, ensure the doc comment follows the

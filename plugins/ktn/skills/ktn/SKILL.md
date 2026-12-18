@@ -30,10 +30,12 @@ reference for every other way to install ktn-linter.
 
 If the file is missing, read `${CLAUDE_PLUGIN_DATA}/first-use.log`: it
 says which download or which checksum failed. Then start a new session, or
-run the first-use step yourself:
+run the first-use step yourself. Claude Code substitutes
+`${CLAUDE_PLUGIN_DATA}` in the text of a skill but does not export it to
+Bash, so the command passes it explicitly:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/first-use.sh"
+CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" bash "${CLAUDE_PLUGIN_ROOT}/scripts/first-use.sh"
 ```
 
 ## 2. Check the MCP server

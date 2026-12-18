@@ -4,11 +4,12 @@ description: |
   Review and fix KTN-Linter violations across every enabled rule, phase by
   phase, using the plan the MCP tool `plan` already generates. Reads each
   rule's good/bad example before touching code and never suppresses a
-  violation. Run via `/ktn-review [path]`.
+  violation. Run via `/ktn-review [path]` when installed in a project, or
+  `/ktn:ktn-review [path]` under the plugin.
 ktn-managed: true
 ---
 
-# /ktn-review — KTN Violation Review & Fix
+# /ktn-review (plugin: /ktn:ktn-review) — KTN Violation Review & Fix
 
 Read the doctrine in `ktn-review/doctrine.md` and the pipeline in
 `ktn-review/pipeline.md` before touching anything — they define what a

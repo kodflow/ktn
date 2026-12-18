@@ -86,6 +86,8 @@ add to `.claude/settings.json`.
 
 ## 3. Verify
 
+Standalone install:
+
 ```bash
 ktn-linter version
 ```
@@ -94,3 +96,12 @@ In the agent, run `/mcp` and confirm `ktn-linter` shows as connected. If the
 binary is installed but `/mcp` does not see it, the install landed somewhere
 not on the `PATH` the agent resolves — re-check the install directory
 against `echo "$PATH"` rather than reinstalling.
+
+Plugin install:
+
+```bash
+"${CLAUDE_PLUGIN_DATA}/bin/ktn-linter" version
+```
+
+Then run `/mcp` to reconnect the server. `PATH` plays no part here: the
+plugin starts its binaries by absolute path.
