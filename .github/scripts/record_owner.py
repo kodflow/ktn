@@ -25,20 +25,28 @@ import datetime
 import os
 import json
 import pathlib
-import re
 import sys
 
 # state.py owns where licence state lives and how it is keyed.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import state  # noqa: E402  (the path has to be set before this can resolve)
 
-# How a maintainer resolves who a CI seat is for. The value is a NUMERIC
-# account id because that is what `repository_owner_id` carries in the OIDC
-# token a runner presents — a login would have to be resolved through an API
-# call these scripts deliberately never make. `ciOwner:self` is the other
-# answer, and it has to be sayable too: it resolves the question to "the
-# requester", which is a decision, not an absence of one.
-CI_OWNER_LABEL_RE = re.compile(r"^ciOwner:(self|\d+)$")
+# How a maintainer resolves who a CI seat is for. The value is the account's
+# NUMERIC id because that is what a run's token carries — a login would have to
+# be resolved through an API call these scripts deliberately never make:
+#
+# * `ciOwner:123` — a GitHub account, by `repository_owner_id`;
+# * `ciOwner:gitlab:<host>:<id>` — a GitLab namespace, by `namespace_id`, on its
+#   instance (the one key grammar, state.ci_key);
+# * `ciOwner:self` — the requester. It has to be sayable too: it resolves the
+#   question to "the requester", which is a decision, not an absence of one.
+#
+# GitHub caps a label name at 50 characters, which bounds the GitLab host:
+# state.max_label_host gives 34 characters for `ciOwner:` and 30 for the two
+# below, before the digits of the id are taken off (22 for `ciOwnerAlso:` with an
+# eight-digit id). An instance
+# whose host does not fit cannot be named by a label.
+CI_OWNER_PREFIX = "ciOwner:"
 
 # Covering a SECOND owner is a different label on purpose. `ciOwner:` stays
 # single-valued: two disagreeing ones are a maintainer who changed their mind
@@ -46,9 +54,21 @@ CI_OWNER_LABEL_RE = re.compile(r"^ciOwner:(self|\d+)$")
 # meant "several owners", that same mistake would silently grant both. These
 # two can only add or remove one owner beside the primary beneficiary, and a
 # reader of the label set sees which is which.
-CI_OWNER_ALSO_LABEL_RE = re.compile(r"^ciOwnerAlso:(self|\d+)$")
-CI_OWNER_DROP_LABEL_RE = re.compile(r"^ciOwnerDrop:(self|\d+)$")
-ADDITIONAL_LABEL_PREFIXES = ("ciOwnerAlso:", "ciOwnerDrop:")
+CI_OWNER_ALSO_PREFIX = "ciOwnerAlso:"
+CI_OWNER_DROP_PREFIX = "ciOwnerDrop:"
+ADDITIONAL_LABEL_PREFIXES = (CI_OWNER_ALSO_PREFIX, CI_OWNER_DROP_PREFIX)
+
+
+def label_owner(name: str, prefix: str):
+    """The owner a label names — `self` or a canonical CI key — or None.
+
+    None for a label of another family, and for one of this family whose value
+    is neither: callers report the second, never read it as a decision.
+    """
+    if not name.startswith(prefix):
+        return None
+    value = name[len(prefix):]
+    return value if value == "self" else state.ci_key(value)
 
 
 def licenses_dir() -> pathlib.Path:
@@ -133,9 +153,18 @@ def ci_owner_decisions(labels: list) -> list:
     """
     claims = []
     for name in labels:
-        matched = CI_OWNER_LABEL_RE.match(name)
-        if matched and matched.group(1) not in claims:
-            claims.append(matched.group(1))
+        if not name.startswith(CI_OWNER_PREFIX):
+            continue
+        owner = label_owner(name, CI_OWNER_PREFIX)
+        if owner is None:
+            # Reported, not ignored: a path or a login is not what a token
+            # carries, and a maintainer must not believe they granted a seat.
+            print(
+                f"::warning::label {name!r} is ignored: a CI owner is named by its NUMERIC "
+                "account id, `gitlab:<host>:<namespace id>` for GitLab, or `self`."
+            )
+        elif owner not in claims:
+            claims.append(owner)
     return claims
 
 
@@ -149,17 +178,18 @@ def additional_owner_labels(labels: list, account_id: str) -> tuple:
     """
     adds, drops = set(), set()
     for name in labels:
-        also = CI_OWNER_ALSO_LABEL_RE.match(name)
-        drop = CI_OWNER_DROP_LABEL_RE.match(name)
-        if also or drop:
-            value = (also or drop).group(1)
-            (adds if also else drops).add(account_id if value == "self" else value)
-        elif name.startswith(ADDITIONAL_LABEL_PREFIXES):
+        if not name.startswith(ADDITIONAL_LABEL_PREFIXES):
+            continue
+        prefix = CI_OWNER_ALSO_PREFIX if name.startswith(CI_OWNER_ALSO_PREFIX) else CI_OWNER_DROP_PREFIX
+        value = label_owner(name, prefix)
+        if value is None:
             print(
                 f"::warning::label {name!r} is ignored: an additional CI owner is named by its "
-                "NUMERIC account id (or `self`), because that is what a run's "
-                "`repository_owner_id` carries."
+                "NUMERIC account id (`gitlab:<host>:<namespace id>` for GitLab, or `self`), "
+                "because that is what a run's token carries."
             )
+            continue
+        (adds if prefix == CI_OWNER_ALSO_PREFIX else drops).add(account_id if value == "self" else value)
     return adds, drops
 
 

@@ -150,14 +150,17 @@ def ci_beneficiary(ci_owners: dict, account_id: str) -> str:
     entry = ci_owners.get(str(account_id), {})
     beneficiary = str(entry.get("beneficiary", "") or "")
     if beneficiary:
-        # A non-numeric beneficiary cannot be what a token carries, so it would
-        # be published as an entitlement that never matches — the exact failure
-        # this field exists to end.
-        if not beneficiary.isdigit():
+        # A beneficiary the binary would not compute for a run cannot be what a
+        # token carries, so it would be published as an entitlement that never
+        # matches — the exact failure this field exists to end. That is a
+        # login, a path, a GitLab key spelled otherwise than the binary spells
+        # it (capitals, `:443`, a leading zero), and `github:<id>`.
+        if state.ci_key(beneficiary) != beneficiary:
             print(
-                f"::error::ci-owners.json records a non-numeric CI beneficiary "
-                f"{beneficiary!r} for account {account_id}; a CI run is matched on a numeric "
-                "owner id, so this entitlement is omitted rather than published unmatched."
+                f"::error::ci-owners.json records a CI beneficiary {beneficiary!r} for account "
+                f"{account_id} that is neither a numeric GitHub owner id nor a canonical "
+                "`gitlab:<host>:<namespace id>` key; a CI run is matched on exactly those, "
+                "so this entitlement is omitted rather than published unmatched."
             )
             return ""
         return beneficiary
@@ -199,10 +202,11 @@ def additional_beneficiaries(ci_owners: dict, account_id: str) -> list:
     valid = []
     for owner in also:
         owner = str(owner)
-        if not owner.isdigit():
+        if state.ci_key(owner) != owner:
             print(
-                f"::error::ci-owners.json lists a non-numeric additional CI owner {owner!r} for "
-                f"account {account_id}; it is omitted rather than published unmatched."
+                f"::error::ci-owners.json lists an additional CI owner {owner!r} for "
+                f"account {account_id} that is neither a numeric GitHub owner id nor a canonical "
+                "`gitlab:<host>:<namespace id>` key; it is omitted rather than published unmatched."
             )
             continue
         if owner not in valid:
@@ -217,6 +221,22 @@ def additional_beneficiaries(ci_owners: dict, account_id: str) -> list:
         )
         valid = valid[:limit]
     return valid
+
+
+def gitlab_issuers(entitlements: dict) -> list:
+    """The GitLab instances the roster must trust, DERIVED from the keys it publishes.
+
+    Never stored: a stored list drifts from the keys, and an instance that no
+    published key needs is an instance whose administrators can mint a token
+    for any namespace on it for nothing. Derived, an issuer disappears with its
+    last key and appears with its first. Sorted and without duplicates so the
+    signed bytes depend on the data, not on iteration order.
+
+    An empty answer is an absent field (see main), which is how every roster
+    built before GitLab existed reads: no GitLab token accepted.
+    """
+    issuers = {state.gitlab_issuer(key) for key in entitlements if state.ci_key(key) == key}
+    return sorted(issuers - {None})
 
 
 def ci_entitlements(state_dir: pathlib.Path) -> dict:
@@ -380,6 +400,11 @@ def main() -> None:
     entitlements = ci_entitlements(licenses_path)
     if entitlements:
         roster["ci"] = entitlements
+    # The instances the keys above name, signed with them. Absent without a
+    # GitLab key, so the bytes of a roster that has none are unchanged.
+    issuers = gitlab_issuers(entitlements)
+    if issuers:
+        roster["gitlab_issuers"] = issuers
     # Separators without spaces keep the signed bytes stable: the signature
     # covers the exact serialisation, so cosmetic formatting changes would
     # invalidate it.

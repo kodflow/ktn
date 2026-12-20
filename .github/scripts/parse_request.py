@@ -269,12 +269,30 @@ def ci_owner_claim(body: str, author: str, author_id: str) -> str:
     claimed = optional_section(body, "CI owner")
     if not claimed:
         return ""
+    # A GitLab namespace is named by its NUMBER, on its instance. A path
+    # (`group/project`) is refused, not translated: it can be renamed and then
+    # taken by somebody else, and this script cannot ask the instance which
+    # number it stands for.
+    if claimed.lower().startswith(state.GITLAB_PREFIX) or "/" in claimed or "." in claimed:
+        gitlab = state.ci_key(claimed)
+        if gitlab is None or not gitlab.startswith(state.GITLAB_PREFIX):
+            fail(
+                f"CI owner {claimed!r} is not a GitLab namespace this chain can record. Give the "
+                "NUMBER of the namespace, never its path, as `gitlab:<host>:<namespace id>` — for "
+                "example `gitlab:gitlab.com:12345678`. A group's number is shown on its page "
+                "(\"Group ID\"); for a project it is `namespace.id` in the Projects API and the "
+                "`namespace_id` claim of its job tokens. A path can be renamed and then taken "
+                "by somebody else, so it is never what a seat is matched on."
+            )
+        return gitlab
     # A numeric id is accepted too — it is literally what the token carries,
     # and a maintainer who already knows it should not have to round-trip
-    # through a login.
-    if not (claimed.isdigit() or LOGIN_RE.match(claimed)):
+    # through a login. ASCII digits only: `str.isdigit()` also accepts the
+    # digits of other scripts, which no token carries.
+    if not (state.ci_key(claimed) == claimed or LOGIN_RE.match(claimed)):
         fail(
-            f"CI owner {claimed!r} is neither a GitHub login nor a numeric account id. "
+            f"CI owner {claimed!r} is neither a GitHub login, a numeric account id nor a "
+            "`gitlab:<host>:<namespace id>` key. "
             "Leave it blank if your CI runs under your own account."
         )
     if claimed.lower() == author.lower():
@@ -289,7 +307,7 @@ def ci_owner_claim(body: str, author: str, author_id: str) -> str:
         f"@{author}. Recorded as a CLAIM, not a grant: a CI run is matched on the numeric "
         "owner of the repository it runs in, and nothing here can verify that @"
         f"{author} speaks for {claimed!r}. Until a maintainer applies a "
-        "`ciOwner:<numeric-id>` label this account gets NO CI entitlement — publishing the "
+        "`ciOwner:<numeric-id>` (or `ciOwner:gitlab:<host>:<id>`) label this account gets NO CI entitlement — publishing the "
         "requester's own id instead would be an entitlement that silently never matches."
     )
     return claimed

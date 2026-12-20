@@ -188,6 +188,117 @@ def save(path: pathlib.Path, payload) -> None:
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
+# --- the key of a CI account in the roster's ``ci`` block ---------------------
+#
+# ONE validator, used by parse_request.py (the form), record_owner.py (the
+# labels) and build_roster.py (the signed bytes). It spells a key exactly as the
+# binary computes it (kitsunium/sdk, framework/internal/core/entitlement/
+# ciaccount.go, `CIAccountValue.Key`): a key the binary would not compute for a
+# run is a key no run can ever present, and publishing one is the silent no this
+# chain exists to prevent.
+#
+# Two spellings exist and nothing else:
+#
+# * a GitHub account is its decimal id with NO prefix. `github:<id>` is neither
+#   written nor accepted: the binary reads a bare number as GitHub, and the
+#   prefixed form waits for the 2.0 release;
+# * a GitLab namespace is ``gitlab:<host>:<id>`` — the instance, because two
+#   instances number their namespaces independently, and the NUMERIC namespace
+#   id, never a path, which can be renamed and then taken by somebody else.
+GITLAB_PREFIX = "gitlab:"
+DIGITS = "0123456789"
+# The bytes a host label may hold: what the binary's `hostLabelBytes` holds.
+HOST_LABEL_BYTES = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" + DIGITS + "-")
+MAX_HOST_BYTES = 253
+MAX_PORT = 65535
+# An unsigned 64-bit id fits in twenty digits.
+MAX_ID_DIGITS = 20
+DEFAULT_HTTPS_PORT = "443"
+# GitHub refuses a label name longer than this.
+MAX_LABEL_BYTES = 50
+
+
+def _decimal(text, max_digits: int) -> bool:
+    """A positive decimal number in its one spelling: ASCII digits, no leading zero.
+
+    Not ``str.isdigit()`` and not ``\\d``: both accept digits of other scripts
+    ("٤٢", "²"), which no token carries, and a leading zero would give one
+    number two spellings.
+    """
+    return (
+        isinstance(text, str)
+        and 0 < len(text) <= max_digits
+        and text[0] != "0"
+        and all(char in DIGITS for char in text)
+    )
+
+
+def _host(authority):
+    """``host[:port]`` as the binary's `hostName` normalises it, or None.
+
+    The host is folded to lower case and loses a default port; any other port
+    stays, since it is another instance. Anything else — a path, userinfo, a
+    query, an escape, a second colon, an empty label — is refused.
+    """
+    if not isinstance(authority, str):
+        return None
+    host, has_port, port = authority.partition(":")
+    if not host or len(host) > MAX_HOST_BYTES:
+        return None
+    for label in host.split("."):
+        if not label or any(char not in HOST_LABEL_BYTES for char in label):
+            return None
+    host = host.lower()
+    if not has_port:
+        return host
+    if not _decimal(port, len(str(MAX_PORT))) or int(port) > MAX_PORT:
+        return None
+    return host if port == DEFAULT_HTTPS_PORT else f"{host}:{port}"
+
+
+def ci_key(text):
+    """The canonical roster key for ``text``, or None when the binary would refuse it.
+
+    Idempotent, so ``ci_key(key) == key`` is the test that a key is already the
+    one to publish: input is read leniently (a host in capitals, an explicit
+    ``:443``) and written the way the binary computes it.
+    """
+    if not isinstance(text, str):
+        return None
+    if text and all(char in DIGITS for char in text):
+        return text
+    if not text.startswith(GITLAB_PREFIX):
+        return None
+    # The id is a decimal number, which is what makes the LAST colon the one
+    # that separates it whatever port the host carries.
+    authority, separator, identifier = text[len(GITLAB_PREFIX):].rpartition(":")
+    if not separator or not _decimal(identifier, MAX_ID_DIGITS):
+        return None
+    host = _host(authority)
+    return None if host is None else f"{GITLAB_PREFIX}{host}:{identifier}"
+
+
+def gitlab_issuer(key):
+    """``https://<host>`` for a canonical GitLab key, or None for any other.
+
+    The signed list the binary compares a token's issuer to, byte for byte.
+    """
+    canonical = ci_key(key)
+    if canonical is None or not canonical.startswith(GITLAB_PREFIX):
+        return None
+    return "https://" + canonical[len(GITLAB_PREFIX):].rpartition(":")[0]
+
+
+def max_label_host(prefix: str, identifier: str) -> int:
+    """The longest ``<host>[:port]`` a ``<prefix>gitlab:<host>:<id>`` label can carry.
+
+    GitHub caps a label name at ``MAX_LABEL_BYTES``. An instance whose host does
+    not fit cannot be named by a label, and has to be recorded by hand in the
+    private store.
+    """
+    return MAX_LABEL_BYTES - len(prefix) - len(GITLAB_PREFIX) - 1 - len(identifier)
+
+
 def unresolved_key(login: str) -> str:
     """The explicit key for an account whose numeric id was never captured."""
     return f"{UNRESOLVED_PREFIX}{login}"
