@@ -21,10 +21,19 @@ The plugin carries its own wiring and fetches its own binaries:
 - `plugins/ktn/hooks/first-use.json` runs `plugins/ktn/scripts/first-use.sh`
   at session start. When `ktn-linter` or `ktn-hook` is missing from
   `${CLAUDE_PLUGIN_DATA}/bin`, it runs the plugin's copy of `install.sh`
-  into that directory: latest release of this repository, archive verified
-  against `checksums.txt` before extraction, nothing installed on a
-  mismatch, nothing written outside `${CLAUDE_PLUGIN_DATA}`. Its log is
-  `${CLAUDE_PLUGIN_DATA}/first-use.log`.
+  into that directory: latest release of this repository, signature of
+  `checksums.txt` then checksum of the archive verified before extraction,
+  nothing installed when either is wrong or missing, nothing written outside
+  `${CLAUDE_PLUGIN_DATA}`. Its log is `${CLAUDE_PLUGIN_DATA}/first-use.log`.
+
+Checking the signature needs nothing more than macOS 10.15.4 or later, or a
+current Linux, already has: an `openssl` that supports ed25519, or
+`ssh-keygen` from OpenSSH 8.1 or later. With neither, or without network, the
+session goes on with no ktn-linter, and the next session tries again.
+`ssh-keygen` can check releases from 1.55.0 on.
+
+`/ktn:ktn-review` needs ktn-linter 1.55.0 or later: it calls the MCP tool
+`plan`, which older releases do not have.
 
 These files are generated from the ktn-linter release they were published
 with and must not be edited here: the release workflow republishes them and
