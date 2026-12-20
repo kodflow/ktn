@@ -169,6 +169,50 @@ may NAME a CI owner, and that name is a claim, never a grant — `ci_owner:
 some-big-org` from an issue body would otherwise cover every repository that org
 owns. A claim never moves a beneficiary a maintainer already decided.
 
+**A GitLab namespace is a CI owner too, keyed `gitlab:<host>:<id>`.** The form's
+"CI owner" accepts it, and `ciOwner:`, `ciOwnerAlso:` and `ciOwnerDrop:` take
+the same key. There is ONE validator, `state.ci_key`, used by `parse_request.py`
+(the form), `record_owner.py` (the labels) and `build_roster.py` (the signed
+bytes); it spells a key as the binary computes it
+(`framework/internal/core/entitlement/ciaccount.go` in the SDK): host folded to
+lower case, a default `:443` dropped, any other port kept, ASCII letters,
+digits and hyphens in non-empty labels, 253 bytes at most; a namespace id of at
+most twenty ASCII digits with no leading zero. Input is read leniently and
+written canonically; `build_roster.py` is strict and publishes only a key that
+is already canonical. Two traps it closes: `str.isdigit()` and `\d` accept the
+digits of other scripts, which no token carries, and a path
+(`group/project`) is refused with a message asking for the namespace NUMBER —
+it can be renamed and then taken over, so a seat is never matched on it.
+
+GitHub keys stay bare numbers: `github:<id>` is neither written nor accepted
+(the 2.0 release does that). The roster's `gitlab_issuers` is DERIVED from the
+`gitlab:` keys actually published — sorted, without duplicates, absent when
+there is none — so an instance is trusted only while a published key needs it
+and disappears with its last key. Without a GitLab key the signed bytes are
+identical to what they were (`test_gitlab_roster.py` compares them with a golden
+string). The same namespace number on GitHub, on gitlab.com and on another
+instance is three distinct keys.
+
+**Two traps for the maintainer.** (1) A holder with no `ci-owners.json` entry is
+covered by default for their own GitHub account. A GitLab key in "CI owner" is a
+claim, an unresolved claim publishes NO primary seat (`ci_beneficiary`), so the
+GitHub seat disappears at approval — the same logic an organisation claim has.
+`ciOwner:gitlab:…` then replaces it for good, and `ciOwnerAlso:gitlab:…` alone
+does not give it back while the claim stays unresolved. To keep both, apply
+`ciOwner:self` AND `ciOwnerAlso:gitlab:<host>:<id>`; the form tells a requester
+who wants to keep GitHub CI to say so. `test_gitlab_roster.py` pins all four
+outcomes. (2) The request is a public issue and the signed roster is public, so
+the host of a private GitLab instance becomes visible to everyone: the form and
+the README say so, and a listed instance is trusted as a whole.
+
+GitHub caps a label name at 50 characters, which bounds a GitLab host in a
+label: `state.max_label_host` gives 34 characters for `ciOwner:` and 30 for
+`ciOwnerAlso:` / `ciOwnerDrop:`, minus the digits of the id (22 with an
+eight-digit id on the latter). An instance whose host is longer cannot be named
+by a label and is recorded by hand in the private store. A `ciOwner*:` label
+whose value is neither a number, a canonical key nor `self` is reported
+and decides nothing.
+
 **Several owners per licence.** One person can need CI in their own
 repositories AND in an organisation's: two repository owners, two ids, one
 licence. `also` in a ci-owners.json entry lists the owners covered BESIDE the

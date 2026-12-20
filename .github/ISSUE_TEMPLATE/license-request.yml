@@ -74,6 +74,25 @@ body:
         repositories. Naming an org here is a REQUEST, not a grant: it is
         recorded as a claim and a maintainer has to confirm it with a
         `ciOwner:<numeric-id>` label before any CI run is covered.
-      placeholder: my-org
+
+        **GitLab CI:** give the NUMBER of the namespace, with its instance, as
+        `gitlab:<host>:<namespace id>` — for example
+        `gitlab:gitlab.com:12345678`. Never a path such as `group/project`,
+        which can be renamed and then taken by somebody else, so it is
+        refused. A group's number is shown on its page ("Group ID"); for a
+        project it is `namespace.id` in the Projects API, and the
+        `namespace_id` claim of its job tokens.
+
+        **Naming a GitLab space replaces your default CI seat.** Without this
+        field your licence covers your own GitHub account. Naming another
+        owner makes that a request the maintainer settles, and until they do
+        you have no GitHub CI seat either. If you want to KEEP your GitHub CI
+        as well, say so in the request: the maintainer then keeps your own
+        account and adds the GitLab space beside it.
+
+        **This request is a public issue, and the signed roster is public.**
+        The host you write here becomes visible to everyone. Do not name a
+        private instance you do not want published.
+      placeholder: "my-org, or gitlab:gitlab.com:12345678"
     validations:
       required: false

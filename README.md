@@ -40,6 +40,23 @@ re-applies `license:approved`; it is published at the next roster signature,
 within about twenty minutes, with your licence's own term. `ciOwnerDrop:<id>`
 removes one the same way. Each covered owner ends when your licence does.
 
+**GitLab CI** is covered the same way, by the NUMBER of the namespace a job
+runs in, on its instance. Write it in the "CI owner" field of the request as
+`gitlab:<host>:<namespace id>` (for example `gitlab:gitlab.com:12345678`), never
+as a path such as `group/project`, which is refused: a path can be renamed and
+then taken by somebody else. A maintainer confirms it with a
+`ciOwner:gitlab:<host>:<id>` label (or `ciOwnerAlso:`), and the instance is
+listed in the signed roster for as long as one of its namespaces is covered.
+
+Two things to know before you ask. Naming a GitLab namespace **replaces** your
+default seat: without a "CI owner" your licence covers your own GitHub account,
+and a claim for another owner leaves you with no GitHub CI seat until a
+maintainer settles it. If you want to keep your GitHub CI as well, say so in the
+request, and the maintainer applies `ciOwner:self` **and**
+`ciOwnerAlso:gitlab:<host>:<id>`. And the request is a public issue and the
+signed roster is public: the host of your GitLab instance becomes visible to
+everyone, so do not name a private instance you do not want published.
+
 When a run is refused because its owner is not covered,
 `ktn-linter license status` says so and prints the id it presented:
 
