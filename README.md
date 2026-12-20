@@ -112,6 +112,9 @@ failure read nothing alike in a log.
 
 Anyone with a GitHub account can ask for one; a maintainer decides.
 
+A licence is bound to the GitHub account that opens the request. If you only
+use GitLab, create a free GitHub account to ask for it.
+
 1. **Generate a key.** `ktn-linter license create` mints a subject UUID and an
    ed25519 pair in `~/.ssh/`. The private half never leaves your machine —
    what travels is the public half.
