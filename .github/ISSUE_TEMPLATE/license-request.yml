@@ -11,6 +11,9 @@ body:
         publishes the key below — anyone can open one of these; nothing
         happens until that label lands.
 
+        A licence is bound to the GitHub account that opens the request. If
+        you only use GitLab, create a free GitHub account to ask for it.
+
         **One licence per account, three devices per licence.** Your laptop,
         your desktop and one more machine each get their own key: the private
         half never leaves the machine it was generated on, so a second
