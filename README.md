@@ -193,9 +193,11 @@ repository as each new one lands.
 curl -sSL https://raw.githubusercontent.com/kodflow/ktn/main/install.sh | bash
 ```
 
-The installer resolves the latest release, verifies the archive against
-`checksums.txt` before extracting it, and installs `ktn-linter` into
-`/usr/local/bin` or `~/.local/bin`.
+The installer resolves the latest release, verifies the signature of its
+`checksums.txt`, then the archive against that file before extracting it, and
+installs `ktn-linter` and `ktn-hook` into `/usr/local/bin` or `~/.local/bin`.
+A missing or wrong signature or checksum installs nothing. See
+[`install/README.md`](install/README.md#the-binary) for what the check needs.
 
 Supported platforms:
 
@@ -217,7 +219,7 @@ This repository also serves as a Claude Code plugin marketplace:
 The plugin registers the `ktn-linter` MCP server (live diagnostics as you
 edit) and its command hooks (edits, session start, task completion). On the
 first session it downloads the `ktn-linter` and `ktn-hook` binaries of the
-latest release here, verified against `checksums.txt`, into its own data
+latest release here, verified by the same installer, into its own data
 directory; nothing is installed on `PATH`. It also brings:
 
 - The `ktn:ktn` skill, which checks, repairs or upgrades that installation.
