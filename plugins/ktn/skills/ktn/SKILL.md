@@ -16,8 +16,8 @@ directory, `${CLAUDE_PLUGIN_DATA}/bin`, and never looks them up in `PATH`:
   both binaries there when they are missing: it downloads the latest
   release of https://github.com/kodflow/ktn, verifies the signature of
   the release's `checksums.txt` and the archive against it before
-  extracting, and installs nothing if either check fails. It uses
-  `openssl`, or the `ssh-keygen` macOS ships (releases from 1.55.0 on). Its
+  extracting, and installs nothing if either check fails. It uses OpenSSL 3.0
+  or later, or the `ssh-keygen` macOS ships (releases from 1.55.0 on). Its
   log is `${CLAUDE_PLUGIN_DATA}/first-use.log`.
 
 `install/README.md` at the root of https://github.com/kodflow/ktn is the

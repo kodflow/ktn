@@ -27,9 +27,9 @@ The plugin carries its own wiring and fetches its own binaries:
   `${CLAUDE_PLUGIN_DATA}`. Its log is `${CLAUDE_PLUGIN_DATA}/first-use.log`.
 
 Checking the signature needs nothing more than macOS 10.15.4 or later, or a
-current Linux, already has: an `openssl` that supports ed25519, or
-`ssh-keygen` from OpenSSH 8.1 or later. With neither, or without network, the
-session goes on with no ktn-linter, and the next session tries again.
+current Linux, already has: OpenSSL 3.0 or later, or `ssh-keygen` from OpenSSH
+8.1 or later. With neither, or without network, the session goes on with no
+ktn-linter, and the next session tries again.
 `ssh-keygen` can check releases from 1.55.0 on.
 
 `/ktn:ktn-review` needs ktn-linter 1.55.0 or later: it calls the MCP tool
@@ -64,7 +64,7 @@ The signature is checked with what the machine has:
 
 | Tool | Releases it can check |
 | ---- | --------------------- |
-| an `openssl` that supports ed25519, such as OpenSSL 3 | every signed release |
+| OpenSSL 3.0 or later | every signed release |
 | `ssh-keygen` from OpenSSH 8.1 or later (macOS 10.15.4 and later) | 1.55.0 and later |
 
 With neither, or for an older release with `ssh-keygen` alone, the installer
