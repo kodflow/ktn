@@ -98,6 +98,29 @@ positive evidence against it: do not apply that decision, and do not look for
 a way around it. There is no `--force`, no override flag and no configuration
 that turns a demonstrated finding off. If the engine is wrong, fix the ENGINE.
 
+## Assisted finding
+
+An ASSISTED finding rests on a hypothesis (closed world, heuristic, mock
+fact) the linter cannot prove. It is reported, never exempted, and only a
+signed verdict pinned to the code dismisses it. The finding carries an
+`assisted` object (reason, decl, occ, pin, ifaces) and, when the rule
+supplies them, `observed`, `questions`, `false_positive_if`, `defect_if`
+and `fix`. Read those fields — `assisted.questions` — instead of cutting
+the message apart.
+
+1. Read the reason and the questions, then check them against the code.
+   If the answers show a real defect, fix it like any other violation.
+2. If they do not, change NOTHING. Leave the finding open and write the
+   question for the committer in your report; a false positive is judged
+   by a human, not forced into a fix that bends the code to the rule.
+3. NEVER write, complete or sign a verdict — no ```` ```yaml verdicts ````
+   block in an ADR, no command run to record one. A verdict is
+   the human's signature on a judgement the agent cannot make for them. Where
+   the MCP `verdict` tool exists, use it to READ the facts of a
+   finding, never to sign.
+4. `KTN-VERDICT-NOPIN` is a defect of the RULE (a finding that cannot be
+   pinned cannot be dismissed): report it as such, do not work around it.
+
 ## DTO convention
 
 Group DTOs by conversation, not one per file and not by direction. A
@@ -115,7 +138,7 @@ in `DTO`, `Request`, `Response`, `Params`, `Input`, `Output`, `Payload`,
 `Message`, `Event`, `Command`, or `Query`, before assuming a constructor
 is the right fix — DTOs are exempt by design, not by suppression.
 
-There is no `dto:` tag in this project. It was removed in #227. Never add
+There is no `dto:` tag: no rule reads one. Never add
 a struct tag to satisfy a linter: tags describe the wire format, not the
 file layout.
 

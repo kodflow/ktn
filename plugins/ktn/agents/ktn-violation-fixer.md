@@ -42,6 +42,10 @@ Rules (cf. `ktn-review/doctrine.md`):
   creep.
 - NEVER add `//nolint`, `//ktn:scaffold`, a path-based exclusion, or any
   other suppression. NEVER touch `.ktn-linter.yaml`.
+- An ASSISTED finding (it carries an `assisted` object): follow "Assisted
+  finding" in `ktn-review/doctrine.md`. Fix it only if it is a real defect;
+  otherwise change nothing, return `"blocked": "assisted: <question>"`, and
+  never write or sign a verdict.
 - On retry (validator feedback present), address exactly the diagnostic
   given — do not re-derive the fix from scratch.
 

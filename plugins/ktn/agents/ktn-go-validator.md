@@ -2,7 +2,7 @@
 name: ktn-go-validator
 description: |
   Runs `gofmt -w`, a scoped `ktn-linter run`, and (for a package scope)
-  `go build`/`go test` after an edit, returning any remaining diagnostic
+  a one-package `GOMAXPROCS=2 go test -p 1 -count=1` after an edit, returning any remaining diagnostic
   or build/test failure in JSON for the writer/fixer to address. The
   validation scope (a rule code or a phase set) comes from the caller —
   shared by ktn-comments and ktn-review.
@@ -12,8 +12,7 @@ teamSafe: true
 allowed-tools:
   - Read
   - Bash(gofmt -w *)
-  - Bash(go build *)
-  - Bash(go test *)
+  - Bash(GOMAXPROCS=2 go test -p 1 -count=1 *)
   - Bash(./builds/ktn-linter run *)
   - Bash(ktn-linter run *)
 ---
@@ -41,7 +40,10 @@ Process:
    input specifies (`--only-rule <code>`, `--phases <set>`, or neither).
    Capture every diagnostic line.
 3. When the target is a package (not a single file), also run
-   `go build ./<package>/...` then `go test ./<package>/...`. Append any
+   `GOMAXPROCS=2 go test -p 1 -count=1 ./<package>/`, which builds the
+   package and its tests: that one package only, one test binary at a
+   time, two threads — a whole-tree `go test` can saturate the
+   machine. Append any
    build or test failure to `diagnostics` as well — a fix that satisfies
    the linter but breaks the build or an existing test has not actually
    been validated. Skip this step for a single-file target; a lone file

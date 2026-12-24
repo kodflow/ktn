@@ -48,7 +48,7 @@ lines — Go prose supports it natively.
 // snapshot. Callers may safely assume the snapshot is immutable;
 // mutation would race the readers in [pkg/snapshot.Reader].
 //
-// See: kodflow/ktn-linter#246 — concurrent readers expect immutable
+// See: example-org/example-repo#246 — concurrent readers expect immutable
 // snapshots, so we copy-on-write rather than mutate in place.
 func Frob(old State, delta Delta) State { ... }
 ```
