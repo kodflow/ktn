@@ -20,7 +20,7 @@ choice and ties it to a repository issue or pull request. Format:
 Example:
 
 ```go
-// See: kodflow/ktn-linter#246 — concurrent readers expect immutable
+// See: example-org/example-repo#246 — concurrent readers expect immutable
 // snapshots, so we copy-on-write rather than mutate in place.
 ```
 

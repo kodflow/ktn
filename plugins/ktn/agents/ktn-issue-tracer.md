@@ -35,7 +35,7 @@ Output JSON ONLY:
 {
   "file": "<absolute path>",
   "preserved": [
-    {"start": 200, "end": 205, "marker": "See: kodflow/ktn-linter#246"}
+    {"start": 200, "end": 205, "marker": "See: example-org/example-repo#246"}
   ],
   "history": [
     {"line": 42, "last_subject": "fix(frob): immutable snapshot"}

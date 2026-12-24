@@ -72,6 +72,11 @@ existing test. If a diagnostic remains, hand the file back to
 `ktn-violation-fixer` with the diagnostic as feedback. Up to two
 retries; otherwise mark the violation `unresolved` in the report.
 
+An ASSISTED finding that is not fixed (see "Assisted finding" in
+`doctrine.md`) is `unresolved` at once: it does not spend the two-retry
+budget, because a retry cannot answer a question only a human can. Hand it
+back in the report with the question; do not re-dispatch the fixer on it.
+
 A phase whose violations came from `NeedsRerun: true` in the context file
 (any phase that can create/move/delete files) requires a full
 `plan` call again (same `path`) before the next phase starts, not just a
@@ -92,7 +97,9 @@ NOT line number: a later fix elsewhere in the same file can shift line
 numbers up or down, so a line-based fingerprint can both miss the
 violation it should exclude (it moved) and wrongly exclude an unrelated
 new violation that happens to land on the old line. Resume Phase 1 on
-the rest. Stop when 0 violations remain, or when a full pass resolves
+the rest. An unfixed assisted finding stops the loop on itself: it is excluded by
+its fingerprint like any `unresolved` one and is never retried. Stop when 0 violations remain, or when a full pass resolves
 nothing new (every remaining violation is already
-`unresolved`) — calling `plan` again and resuming Phase 1 forever on a
+`unresolved`, an unfixed assisted finding included) — calling `plan` again
+and resuming Phase 1 forever on a
 violation that cannot converge is not progress.

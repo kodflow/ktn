@@ -68,6 +68,11 @@ For phases 4-8 (performance, modern, style, comment, tests):
    any two chains that share a file, regardless of which packages they
    were grouped under.
 
+An ASSISTED finding left unfixed by the fixer (`blocked: assisted ...`) is
+marked `unresolved` without a retry and ends the loop on itself; carry its
+question to the committer. See "Assisted finding" in `doctrine.md`. Never
+write or sign a verdict, and report `KTN-VERDICT-NOPIN` as a rule defect.
+
 You MUST NOT edit code yourself — your role is dispatch + aggregation;
 this is enforced by your own tool grant, not just this instruction.
 
