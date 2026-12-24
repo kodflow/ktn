@@ -53,9 +53,9 @@ runs:
         KTN_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
-        # install.sh verifies the published checksum before extracting, so the
-        # download does not have to be trusted on its own.
-        curl -sSL https://raw.githubusercontent.com/kodflow/ktn/main/install.sh | bash
+        # install.sh verifies the signature of the release's checksums.txt, then
+        # the archive against it, before extracting anything.
+        curl -fsSL https://raw.githubusercontent.com/kodflow/ktn/main/install.sh | bash
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
     - name: Install a licence key, if one was supplied

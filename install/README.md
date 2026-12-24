@@ -54,12 +54,26 @@ step only installs what is missing.
 curl -sSL https://raw.githubusercontent.com/kodflow/ktn/main/install.sh | bash
 ```
 
-Resolves the latest release, verifies the archive against `checksums.txt`
-before extracting, and installs `ktn-linter` and `ktn-hook` into
-`/usr/local/bin` when writable, falling back to `~/.local/bin` otherwise (see
-`install.sh` at the root of this repository for the exact platform and
-checksum logic). `install-verified.sh` also verifies the signature of
-`checksums.txt`.
+Resolves the latest release, verifies the signature of `checksums.txt`, then
+the archive against that file before extracting, and installs `ktn-linter` and
+`ktn-hook` into `/usr/local/bin` when writable, falling back to `~/.local/bin`
+otherwise. `install.sh` at the root of this repository is the one installer:
+the setup action runs it, and the plugin carries the same file.
+
+The signature is checked with what the machine has:
+
+| Tool | Releases it can check |
+| ---- | --------------------- |
+| an `openssl` that supports ed25519, such as OpenSSL 3 | every signed release |
+| `ssh-keygen` from OpenSSH 8.1 or later (macOS 10.15.4 and later) | 1.55.0 and later |
+
+With neither, or for an older release with `ssh-keygen` alone, the installer
+refuses, installs nothing and says what to install. On macOS:
+
+```bash
+brew install openssl@3
+curl -sSL https://raw.githubusercontent.com/kodflow/ktn/main/install.sh | OPENSSL="$(brew --prefix openssl@3)/bin/openssl" bash
+```
 
 Already installed? Use `ktn-linter upgrade` rather than rerunning the
 installer — it is the same checksum-verified replacement in place, and it

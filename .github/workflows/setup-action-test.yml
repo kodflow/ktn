@@ -31,11 +31,13 @@ on:
       - "setup/**"
       - ".github/workflows/setup-action-test.yml"
       - "install.sh"
+      - "plugins/ktn/scripts/install.sh"
   pull_request:
     paths:
       - "setup/**"
       - ".github/workflows/setup-action-test.yml"
       - "install.sh"
+      - "plugins/ktn/scripts/install.sh"
   schedule:
     # The roster expires every 24h. A daily run catches a signing pipeline that
     # quietly stopped, which would otherwise surface as every customer's CI
@@ -51,6 +53,33 @@ env:
   LAST_RELEASE_WITHOUT_CI_STATUS: v1.45.4
 
 jobs:
+  one-installer:
+    name: The root installer is the plugin's, and installs the latest release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          persist-credentials: false
+
+      # plugins/ktn/scripts/install.sh is republished at every release and never
+      # edited here, so it is the reference: there is one installer, in two places.
+      - name: Fail if the two copies differ
+        run: |
+          set -euo pipefail
+          if ! cmp install.sh plugins/ktn/scripts/install.sh || [ ! -x install.sh ]; then
+            echo "::error file=install.sh::install.sh must be plugins/ktn/scripts/install.sh, byte for byte, and executable. Run: cp -p plugins/ktn/scripts/install.sh install.sh"
+            exit 1
+          fi
+
+      # The other jobs fetch the installer from main: this one runs the copy of
+      # this very checkout.
+      - name: Install the latest release with this checkout's installer
+        run: |
+          set -euo pipefail
+          KTN_INSTALL_DIR="$RUNNER_TEMP/ktn-bin" bash ./install.sh
+          "$RUNNER_TEMP/ktn-bin/ktn-linter" version
+
   refuses-a-run-that-cannot-prove-itself:
     name: A run with no key and no id-token is refused
     runs-on: ubuntu-latest
