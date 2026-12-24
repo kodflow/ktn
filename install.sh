@@ -11,7 +11,38 @@ set -euo pipefail
 REPO="${KTN_REPO:-kodflow/ktn}"
 BINARY_NAME="ktn-linter"
 VERSION="${KTN_VERSION:-latest}"
+# KTN_BASE_URL, when set, is the COMPLETE address of a directory holding the
+# release's archive, checksums.txt, checksums.txt.sig and checksums.txt.sshsig
+# — a customer's own mirror, for a host with no route to github.com. It replaces the
+# GitHub release URL and the `latest` lookup alike: nothing is asked of
+# github.com. It changes WHERE the files come from, never what is checked:
+# https only, the signature against RELEASE_ANCHOR and the sha256, exactly as
+# for a GitHub release — a mirror holds no key, so it cannot forge either.
+BASE_URL_OVERRIDE="${KTN_BASE_URL:-}"
+# KTN_INSTALL_DIR, when set, replaces the /usr/local/bin then ~/.local/bin
+# choice below: it installs into a private directory even where /usr/local/bin
+# is writable.
 CHECKSUM_FILE="checksums.txt"
+SIGNATURE_FILE="${CHECKSUM_FILE}.sig"
+# The same key's signature of the same file in OpenSSH's format, for a machine
+# whose openssl cannot do ed25519 and whose ssh-keygen can: a Mac as shipped.
+SSH_SIGNATURE_FILE="${CHECKSUM_FILE}.sshsig"
+# What the release key says it signed. A signature it made for another use
+# carries another namespace and is refused.
+SSH_NAMESPACE="ktn-linter-release"
+
+# The RELEASE anchor: the ed25519 public key that signs every release's
+# checksums.txt, base64 without padding, exactly the repository variable
+# KTN_RELEASE_ANCHOR. It is public, and it is
+# NOT the licence anchor. It lives here, in clear, because checksums.txt is
+# downloaded from the same origin as the archive: whoever can replace one can
+# regenerate the other, and only this key, which they do not hold, tells the
+# two cases apart. A rotation of the release key (make license-keys) must
+# update this line in the same change, or every new install refuses.
+RELEASE_ANCHOR="5I8tBkzUovnmxzhCoW4u669uGMIJkmAF7oh+TBuT9pA"
+# The same 32 bytes spelled as an SSH public key; a rotation updates both lines
+# (make license-keys prints them).
+RELEASE_ANCHOR_SSH="AAAAC3NzaC1lZDI1NTE5AAAAIOSPLQZM1KL55sc4QqFuLuuvbhjCCZJgBe6Ifkwbk/aQ"
 
 # Colors
 GREEN='\033[0;32m'
@@ -69,10 +100,119 @@ ASSET_NAME="ktn-linter_${OS}_${ARCH}.${ARCHIVE_EXT}"
 echo -e "${YELLOW}📦 Platform: ${OS}/${ARCH} (${ASSET_NAME})${NC}"
 
 # ─────────────────────────────────────────────────────────────
+# Signature tooling — resolved before anything is downloaded, so a machine that
+# cannot verify learns it before it fetches an archive it will refuse.
+#
+# Same method as ktn_resolve_openssl in the release scripts, inlined because
+# this script runs on its own, piped from curl: try every candidate
+# with a REAL ed25519 round trip rather than reading a version string. macOS
+# ships LibreSSL as /usr/bin/openssl, and LibreSSL 3.3 cannot `pkeyutl -rawin`.
+# ─────────────────────────────────────────────────────────────
+resolve_openssl() {
+    local candidate probe
+    probe="$(mktemp -d)" || return 1
+    printf 'x' > "$probe/m"
+    for candidate in "${OPENSSL:-}" "$(command -v openssl 2>/dev/null || true)" \
+        /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl \
+        /opt/homebrew/bin/openssl /usr/local/bin/openssl /opt/local/bin/openssl; do
+        [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+        # The message is a FILE: OpenSSL 3 refuses `-rawin` from stdin.
+        if "$candidate" genpkey -algorithm ed25519 -out "$probe/k.pem" >/dev/null 2>&1 &&
+            "$candidate" pkeyutl -sign -inkey "$probe/k.pem" -rawin -in "$probe/m" -out "$probe/s" >/dev/null 2>&1 &&
+            "$candidate" pkey -in "$probe/k.pem" -pubout -out "$probe/p.pem" >/dev/null 2>&1 &&
+            "$candidate" pkeyutl -verify -pubin -inkey "$probe/p.pem" -rawin -in "$probe/m" -sigfile "$probe/s" >/dev/null 2>&1; then
+            OPENSSL="$candidate"
+            rm -rf "$probe"
+            return 0
+        fi
+    done
+    rm -rf "$probe"
+    return 1
+}
+
+# ssh-keygen verifies signatures since OpenSSH 8.1 (macOS 10.15.4). Same proof as
+# above, a real round trip: an older one, or one that cannot run here, fails it.
+# stdin is /dev/null wherever it is not the message: this script may itself be
+# arriving on stdin.
+resolve_ssh_keygen() {
+    local probe rc=1
+    command -v ssh-keygen >/dev/null 2>&1 || return 1
+    probe="$(mktemp -d)" || return 1
+    printf 'x' > "$probe/m"
+    if ssh-keygen -q -t ed25519 -N '' -f "$probe/k" </dev/null >/dev/null 2>&1 &&
+        ssh-keygen -Y sign -f "$probe/k" -n "$SSH_NAMESPACE" < "$probe/m" > "$probe/s" 2>/dev/null &&
+        ssh_allow "$(cut -d' ' -f2 "$probe/k.pub")" > "$probe/allowed" &&
+        ssh_verify "$probe/allowed" "$probe/s" "$probe/m"; then
+        rc=0
+    fi
+    rm -rf "$probe"
+    return "$rc"
+}
+
+# ssh_allow KEY — the allowed-signers line: one key, for one namespace.
+ssh_allow() {
+    printf 'release namespaces="%s" ssh-ed25519 %s\n' "$SSH_NAMESPACE" "$1"
+}
+
+# ssh_verify ALLOWED SIGNATURE MESSAGE
+ssh_verify() {
+    ssh-keygen -Y verify -f "$1" -I release -n "$SSH_NAMESPACE" -s "$2" < "$3" >/dev/null 2>&1
+}
+
+SCRIPT_URL="https://raw.githubusercontent.com/kodflow/ktn/main/install.sh"
+
+# shell_quote VALUE — VALUE as one single-quoted shell word.
+shell_quote() {
+    printf '%s\n' "$1" | sed -e "s/'/'\\\\''/g" -e "1s/^/'/" -e "\$s/\$/'/"
+}
+
+# openssl_remedy — the commands to paste, nothing to fill in. What the user asked
+# for is repeated, quoted, so that the second run installs the same thing; the
+# values are printed, never evaluated, and with printf, since `echo -e` would
+# rewrite their backslashes.
+openssl_remedy() {
+    local install="" again="" name sudo="sudo "
+    [ "$(id -u)" != 0 ] || sudo=""
+    if [ "$OS" = "darwin" ]; then
+        install="brew install openssl@3"
+        again="OPENSSL=\"\$(brew --prefix openssl@3)/bin/openssl\" "
+    elif command -v apt-get >/dev/null 2>&1; then
+        install="${sudo}apt-get update && ${sudo}apt-get install -y openssl"
+    elif command -v dnf >/dev/null 2>&1; then
+        install="${sudo}dnf install -y openssl"
+    elif command -v apk >/dev/null 2>&1; then
+        install="${sudo}apk add openssl"
+    fi
+    for name in KTN_VERSION KTN_BASE_URL KTN_INSTALL_DIR KTN_REPO KTN_SKIP_MCP_CONFIG; do
+        [ -z "${!name:-}" ] || again="${again}${name}=$(shell_quote "${!name}") "
+    done
+    printf '\nInstall OpenSSL 3, then run the installer again:\n\n'
+    [ -z "$install" ] || printf '  %s\n' "$install"
+    printf '  curl -fsSL %s | %sbash\n\n' "$SCRIPT_URL" "$again"
+    [ "$OS" = "darwin" ] || printf '%s\n%s\n\n' \
+        "The openssl package is OpenSSL 3 from Debian 12, Ubuntu 22.04, Fedora 36, RHEL 9 and Alpine 3.17 on." \
+        "Elsewhere, install OpenSSL 3 another way and set OPENSSL to its path."
+}
+
+# The tool is chosen by what THIS machine can do, never by which signature the
+# release offers: removing a file from a release cannot pick a weaker check, as
+# both are the same ed25519 key over the same bytes and there is no third way.
+if resolve_openssl; then
+    VERIFIER="openssl"
+elif resolve_ssh_keygen; then
+    VERIFIER="ssh-keygen"
+    OPENSSL=""
+    SIGNATURE_FILE="$SSH_SIGNATURE_FILE"
+else
+    openssl_remedy >&2
+    die "Nothing here can verify an ed25519 signature (needed to check ${SIGNATURE_FILE}): neither an openssl (macOS /usr/bin/openssl is LibreSSL, which cannot) nor ssh-keygen (OpenSSH 8.1 or later)."
+fi
+
+# ─────────────────────────────────────────────────────────────
 # Installation directory
 #
 # KTN_INSTALL_DIR names it outright, created when missing, with no PATH advice:
-# the agent plugin's first-use step (#1462) installs into its own data
+# the agent plugin's first-use step installs into its own data
 # directory and calls its binaries by absolute path, so nothing may land in
 # /usr/local/bin or ~/.local/bin on its behalf.
 # ─────────────────────────────────────────────────────────────
@@ -97,6 +237,15 @@ else
     die "Cannot determine installation directory"
 fi
 
+# Absolute from here on: BINARY_PATH is written into mcp.json as a command, and
+# a relative one (KTN_INSTALL_DIR=./tools) would resolve against whatever
+# directory the MCP client happens to start from. Resolved after mkdir, since
+# `cd` needs the directory to exist. CDPATH is cleared for that `cd`: with an
+# exported CDPATH and a relative name, `cd` prints the directory it chose, and
+# the value became that line plus pwd's, two paths in one.
+INSTALL_DIR="$(CDPATH='' cd -- "$INSTALL_DIR" && pwd -P)" \
+    || die "Cannot resolve installation directory: $INSTALL_DIR"
+
 echo -e "${YELLOW}📂 Installation directory: $INSTALL_DIR${NC}"
 
 # ─────────────────────────────────────────────────────────────
@@ -106,24 +255,36 @@ echo -e "${YELLOW}📂 Installation directory: $INSTALL_DIR${NC}"
 # API: the API is rate limited to 60 anonymous calls per hour and per IP, which
 # a CI runner exhausts quickly.
 # ─────────────────────────────────────────────────────────────
-echo -e "${YELLOW}🔍 Fetching release information...${NC}"
+if [ -n "$BASE_URL_OVERRIDE" ]; then
+    # Refused here with a message rather than by curl's --proto below, which
+    # would only say the protocol is disabled.
+    case "$BASE_URL_OVERRIDE" in
+        https://?*) ;;
+        *) die "KTN_BASE_URL must be an https:// address, got: ${BASE_URL_OVERRIDE}" ;;
+    esac
+    # One trailing slash dropped: the address an operator pastes often has it.
+    BASE_URL="${BASE_URL_OVERRIDE%/}"
+    echo -e "${GREEN}✅ Release directory: ${BASE_URL} (KTN_BASE_URL)${NC}"
+else
+    echo -e "${YELLOW}🔍 Fetching release information...${NC}"
 
-if [ "$VERSION" = "latest" ]; then
-    EFFECTIVE_URL=$(curl -fsSL --retry 3 --proto '=https' -o /dev/null \
-        -w '%{url_effective}' "https://github.com/${REPO}/releases/latest") \
-        || die "Cannot reach https://github.com/${REPO}/releases/latest"
-    VERSION="${EFFECTIVE_URL##*/}"
+    if [ "$VERSION" = "latest" ]; then
+        EFFECTIVE_URL=$(curl -fsSL --retry 3 --proto '=https' -o /dev/null \
+            -w '%{url_effective}' "https://github.com/${REPO}/releases/latest") \
+            || die "Cannot reach https://github.com/${REPO}/releases/latest"
+        VERSION="${EFFECTIVE_URL##*/}"
+    fi
+
+    case "$VERSION" in
+        ""|*/*|latest)
+            die "Cannot resolve a release tag for ${REPO}"
+            ;;
+    esac
+
+    echo -e "${GREEN}✅ Found version: ${VERSION}${NC}"
+
+    BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
 fi
-
-case "$VERSION" in
-    ""|*/*|latest)
-        die "Cannot resolve a release tag for ${REPO}"
-        ;;
-esac
-
-echo -e "${GREEN}✅ Found version: ${VERSION}${NC}"
-
-BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
 
 # ─────────────────────────────────────────────────────────────
 # Download
@@ -149,6 +310,49 @@ curl -fsSL --retry 3 --proto '=https' -o "${TEMP_DIR}/${CHECKSUM_FILE}" \
     "${BASE_URL}/${CHECKSUM_FILE}" \
     || die "Download failed: ${BASE_URL}/${CHECKSUM_FILE}"
 
+# Absent is a refusal, not a downgrade to the unsigned check: every release
+# publishes it, so a missing one is exactly what a substituted release looks
+# like. There is deliberately no option to skip this.
+echo -e "${YELLOW}⬇️  Downloading ${SIGNATURE_FILE}...${NC}"
+curl -fsSL --retry 3 --proto '=https' -o "${TEMP_DIR}/${SIGNATURE_FILE}" \
+    "${BASE_URL}/${SIGNATURE_FILE}" \
+    || {
+        if [ "$VERIFIER" != "openssl" ]; then
+            echo -e "${YELLOW}Releases before v1.55.0, and mirrors that do not copy ${SIGNATURE_FILE}, can only be checked with openssl.${NC}" >&2
+            openssl_remedy >&2
+        fi
+        die "Download failed: ${BASE_URL}/${SIGNATURE_FILE} (a release without a signature is refused)"
+    }
+
+# ─────────────────────────────────────────────────────────────
+# Signature verification — before a single line of checksums.txt is read.
+#
+# With ssh-keygen: OpenSSH checks the key, the namespace and the signature.
+#
+# With openssl: ed25519 over the manifest's raw bytes, published as one line
+# of base64. The anchor becomes a PEM by text alone: the DER prefix of an
+# ed25519 SubjectPublicKeyInfo is 12 bytes, so its base64 (MCowBQYDK2VwAyEA)
+# concatenates with the key's own base64 without re-encoding anything.
+# ─────────────────────────────────────────────────────────────
+case "$RELEASE_ANCHOR" in
+    ""|__*__) die "This installer carries no release anchor, so it cannot verify anything" ;;
+esac
+if [ "$VERIFIER" = "ssh-keygen" ]; then
+    ssh_allow "$RELEASE_ANCHOR_SSH" > "${TEMP_DIR}/allowed-signers"
+    ssh_verify "${TEMP_DIR}/allowed-signers" "${TEMP_DIR}/${SIGNATURE_FILE}" "${TEMP_DIR}/${CHECKSUM_FILE}" \
+        || die "The signature of ${CHECKSUM_FILE} does not verify against the release anchor: refusing to install"
+else
+    printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA%s=\n-----END PUBLIC KEY-----\n' \
+        "${RELEASE_ANCHOR%=}" > "${TEMP_DIR}/release-anchor.pem"
+    "$OPENSSL" base64 -d -A -in "${TEMP_DIR}/${SIGNATURE_FILE}" -out "${TEMP_DIR}/${SIGNATURE_FILE}.bin" 2>/dev/null \
+        || die "${SIGNATURE_FILE} is not base64"
+    "$OPENSSL" pkeyutl -verify -pubin -inkey "${TEMP_DIR}/release-anchor.pem" -rawin \
+        -in "${TEMP_DIR}/${CHECKSUM_FILE}" -sigfile "${TEMP_DIR}/${SIGNATURE_FILE}.bin" >/dev/null 2>&1 \
+        || die "The signature of ${CHECKSUM_FILE} does not verify against the release anchor: refusing to install"
+fi
+
+echo -e "${GREEN}✅ Signature of ${CHECKSUM_FILE} verified (ed25519, ${VERIFIER})${NC}"
+
 # ─────────────────────────────────────────────────────────────
 # Checksum verification — before extraction, never after: extracting an
 # unverified archive is what the verification is meant to prevent.
@@ -164,11 +368,13 @@ if command -v sha256sum >/dev/null 2>&1; then
     ACTUAL_SHA=$(sha256sum "${TEMP_DIR}/${ASSET_NAME}" | awk '{print $1}')
 elif command -v shasum >/dev/null 2>&1; then
     ACTUAL_SHA=$(shasum -a 256 "${TEMP_DIR}/${ASSET_NAME}" | awk '{print $1}')
-elif command -v openssl >/dev/null 2>&1; then
-    ACTUAL_SHA=$(openssl dgst -sha256 "${TEMP_DIR}/${ASSET_NAME}" | awk '{print $NF}')
+elif [ -z "$OPENSSL" ]; then
+    die "No SHA-256 tool found (sha256sum or shasum required)"
 else
-    # Installing an unverified binary is worse than not installing one.
-    die "No SHA-256 tool found (sha256sum, shasum or openssl required)"
+    # $OPENSSL is the executable resolve_openssl validated with a real round
+    # trip: never a second, unchecked lookup on PATH.
+    ACTUAL_SHA=$("$OPENSSL" dgst -sha256 "${TEMP_DIR}/${ASSET_NAME}" | awk '{print $NF}') \
+        || die "Cannot compute the SHA-256 of ${ASSET_NAME}"
 fi
 
 if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
@@ -226,7 +432,7 @@ mv -f "$STAGED_BINARY" "${INSTALL_DIR}/${BINARY_NAME}" \
 
 echo -e "${GREEN}✅ Installed to ${INSTALL_DIR}/${BINARY_NAME}${NC}"
 
-# The thin hook client (#763) ships in the same archive, so the checksum
+# The thin hook client ships in the same archive, so the checksum
 # verified above covers it too. Installed beside ktn-linter, staged and renamed
 # the same way; an archive that predates it carries none and installs as before.
 HOOK_NAME="ktn-hook"
@@ -314,7 +520,14 @@ configure_mcp() {
     if jq --arg k "$server_key" --argjson cfg "$ktn_config" \
        '(.[$k] // {}) as $s | .[$k] = ($s + {"ktn-linter": $cfg})' \
        "$mcp_file" > "$tmp_file" && jq empty "$tmp_file" 2>/dev/null; then
-        mv "$tmp_file" "$mcp_file"
+        # Checked by hand: this function runs as an `if` condition in the
+        # caller, where set -e is off, so a failed mv would fall through to the
+        # success line below.
+        if ! mv "$tmp_file" "$mcp_file"; then
+            rm -f "$tmp_file"
+            echo -e "${RED}❌ Failed to replace $mcp_file${NC}"
+            return 1
+        fi
         echo -e "${GREEN}✅ ktn-linter added to $mcp_file ($server_key)${NC}"
     else
         rm -f "$tmp_file"

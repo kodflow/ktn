@@ -36,7 +36,8 @@ concurrency:
 
 env:
   # The RELEASE anchor: ed25519 public key, base64 without padding. Public.
-  # Same value as RELEASE_ANCHOR in install.sh; a rotation updates both.
+  # Same value as RELEASE_ANCHOR in install.sh, and the same key as
+  # RELEASE_ANCHOR_SSH there; a rotation updates all three.
   RELEASE_ANCHOR: "5I8tBkzUovnmxzhCoW4u669uGMIJkmAF7oh+TBuT9pA"
 
 jobs:
