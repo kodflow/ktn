@@ -14,10 +14,11 @@ directory, `${CLAUDE_PLUGIN_DATA}/bin`, and never looks them up in `PATH`:
   `PostToolUse` (edits), `SessionStart` and `TaskCompleted`;
 - its first-use step (`hooks/first-use.json`, a `SessionStart` hook) puts
   both binaries there when they are missing: it downloads the latest
-  release of https://github.com/kodflow/ktn, verifies the archive against
-  the release's `checksums.txt` before extracting it, and installs nothing
-  if the checksum does not match. Its log is
-  `${CLAUDE_PLUGIN_DATA}/first-use.log`.
+  release of https://github.com/kodflow/ktn, verifies the signature of
+  the release's `checksums.txt` and the archive against it before
+  extracting, and installs nothing if either check fails. It uses OpenSSL 3.0
+  or later, or the `ssh-keygen` macOS ships (releases from 1.55.0 on). Its
+  log is `${CLAUDE_PLUGIN_DATA}/first-use.log`.
 
 `install/README.md` at the root of https://github.com/kodflow/ktn is the
 reference for every other way to install ktn-linter.
