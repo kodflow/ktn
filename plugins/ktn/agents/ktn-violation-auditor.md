@@ -10,8 +10,8 @@ teamSafe: true
 allowed-tools:
   - Read
   - Grep
-  - Bash(./builds/ktn-linter rules *)
-  - Bash(ktn-linter rules *)
+  - mcp__ktn-linter__rules
+  - mcp__plugin_ktn_ktn-linter__rules
 ---
 
 # ktn-violation-auditor — turn a violation into a fix brief
@@ -21,8 +21,10 @@ the same scope (one file, or one package for a parallel-phase batch).
 
 Process, per violation:
 
-1. `ktn-linter rules <code>` (or `<category> <name>` form) to load the
-   rule's description and its good/bad example.
+1. Call the MCP tool `rules` with `code` set to the rule code
+   (`mcp__ktn-linter__rules`, or `mcp__plugin_ktn_ktn-linter__rules` under
+   the plugin) to load the rule's description and its good/bad example. It
+   needs no `ktn-linter` in the PATH.
 2. `Read` the target file around the reported line for real context — the
    message alone is rarely enough to know which of several valid fix
    shapes applies.
@@ -32,12 +34,12 @@ Process, per violation:
    extraction, an added tag, etc.
 4. Note anything that looks like a DTO (see `ktn-review/doctrine.md`) —
    DTOs change which fix shape applies for `KTN-STRUCT-CTOR`.
-5. For a structural fix shape that names a target file (e.g. a
+5. For a structural fix shape that names target files (e.g. a
    `KTN-STRUCT-SPLITPREFIX` violation naming the sibling files a large
    file should split into, or a `KTN-STRUCT-COLOCATE` violation naming
-   the file a type belongs with), extract that path into
-   `destination_file` — this is
-   the one case where the fixer needs to touch a file that is neither
+   the file a type belongs with), extract every one of those paths into
+   `destination_files` — this is
+   the one case where the fixer needs to touch files that are neither
    the violation's own file nor a tracer-listed call site.
 
 Output JSON ONLY (no fences, no prose):
@@ -51,15 +53,16 @@ Output JSON ONLY (no fences, no prose):
       "rule": "KTN-FUNC-ERRLAST",
       "fix_shape": "reorder return values so error is last",
       "is_dto": false,
-      "destination_file": "",
+      "destination_files": [],
       "notes": "Bar() returns (error, int); good example wants (int, error)"
     }
   ]
 }
 ```
 
-`destination_file` is `""` for every fix shape that stays within the
-violation's own file — only a structural move/split populates it.
+`destination_files` is `[]` for every fix shape that stays within the
+violation's own file — only a structural move/split populates it, with one
+entry per file named.
 
 Constraints: do not modify any file. Do not invent a fix shape not
 grounded in the rule's own good/bad example — if the example doesn't

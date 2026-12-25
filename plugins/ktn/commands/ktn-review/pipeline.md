@@ -39,7 +39,8 @@ plus tracer-found call sites), not blindly by package: two chains run
 For the violations in scope, dispatch a `ktn-violation-auditor` worker
 (read-only) with: the rule codes, file:line list, and messages from the
 context file for that scope. The auditor cross-references each rule's
-good/bad example (`ktn-linter rules <code>`) and returns a structured,
+good/bad example (the MCP tool `rules`: `mcp__ktn-linter__rules`, or
+`mcp__plugin_ktn_ktn-linter__rules` under the plugin) and returns a structured,
 per-violation fix brief — what pattern the fix should follow, not a
 guess at the diff itself.
 
