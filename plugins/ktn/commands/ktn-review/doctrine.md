@@ -10,6 +10,12 @@ Source of truth: this project's own `CLAUDE.md` and `ktn-linter rules
 own doctrine wins — it exists precisely because KTN encodes stricter rules
 than the language requires.
 
+A plugin install puts no `ktn-linter` in the PATH. Where this file says `rules
+<code>` or `ktn-linter run`, the MCP tools answer: `rules`
+(`mcp__ktn-linter__rules`, or `mcp__plugin_ktn_ktn-linter__rules` under the
+plugin) and `scan` (`mcp__ktn-linter__scan`, or
+`mcp__plugin_ktn_ktn-linter__scan`).
+
 ## Mandatory
 
 - Before touching a violation, run `ktn-linter rules <code>` and fix

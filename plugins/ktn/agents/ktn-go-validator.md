@@ -13,6 +13,8 @@ allowed-tools:
   - Read
   - Bash(gofmt -w *)
   - Bash(GOMAXPROCS=2 go test -p 1 -count=1 *)
+  - mcp__ktn-linter__scan
+  - mcp__plugin_ktn_ktn-linter__scan
   - Bash(./builds/ktn-linter run *)
   - Bash(ktn-linter run *)
 ---
@@ -36,9 +38,16 @@ Process:
    `diagnostics` too — `gofmt_ok: false` alongside an empty
    `diagnostics` array would let a caller that only checks
    "diagnostics non-empty" silently treat a gofmt failure as a pass.
-2. `ktn-linter run <file-or-package>` with whichever scope flag the
-   input specifies (`--only-rule <code>`, `--phases <set>`, or neither).
-   Capture every diagnostic line.
+2. Lint the file or package with the MCP tool `scan`
+   (`mcp__ktn-linter__scan`, or `mcp__plugin_ktn_ktn-linter__scan` under the
+   plugin), which needs no `ktn-linter` in the PATH. Pass `path` (absolute),
+   `mode: "fresh"` (the file was just edited) and `scope: "full"`. For a
+   phase set, pass `phases` and keep the findings not listed in
+   `out_of_active_set`; for a rule code, keep that rule's findings only.
+   Capture each one. A result carrying `err` or `analyzer_failures` is not a
+   clean one: append it to `diagnostics`. Only when no `scan` tool is
+   available, run `ktn-linter run <file-or-package>` with `--only-rule
+   <code>`, `--phases <set>` or neither.
 3. When the target is a package (not a single file), also run
    `GOMAXPROCS=2 go test -p 1 -count=1 ./<package>/`, which builds the
    package and its tests: that one package only, one test binary at a

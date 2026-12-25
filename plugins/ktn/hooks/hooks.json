@@ -16,8 +16,8 @@
       {
         "hooks": [
           {
-            "command": "\"${CLAUDE_PLUGIN_DATA}/bin/ktn-hook\" claude SessionStart",
-            "timeout": 30,
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/first-use.sh\" claude SessionStart",
+            "timeout": 150,
             "type": "command"
           }
         ]
