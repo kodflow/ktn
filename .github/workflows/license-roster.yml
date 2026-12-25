@@ -65,7 +65,18 @@ on:
     #
     # The cost is nil: a run that changes nothing commits nothing.
     - cron: "7,27,47 * * * *"
+  # With no input this only signs again, which is what scripts/roster-kick.sh
+  # asks for. A maintainer may also raise the floor from here.
   workflow_dispatch:
+    inputs:
+      version:
+        description: Released version to require as the minimum (vX.Y.Z); empty only re-signs
+        type: string
+        default: ""
+      immediate:
+        description: Record the raise without a date, so it grants no delay; needs a version
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -474,8 +485,19 @@ jobs:
   record-version:
     name: Record the required version
     runs-on: ubuntu-latest
-    if: github.event_name == 'repository_dispatch'
+    # `immediate` alone starts the job too, so that it fails aloud instead of
+    # being ignored. `sign` runs on a manual run whatever this job does.
+    if: >-
+      github.event_name == 'repository_dispatch' ||
+      (github.event_name == 'workflow_dispatch' &&
+       (inputs.version != '' || inputs.immediate))
     steps:
+      - name: Refuse an immediate raise that names no version
+        if: inputs.immediate && inputs.version == ''
+        run: |
+          echo "::error::immediate is checked but no version is named; nothing is raised."
+          exit 1
+
       - name: Checkout the scripts
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
 
@@ -491,21 +513,37 @@ jobs:
       # that is not the order they were released in, and the last writer used
       # to win unconditionally. A floor going backwards silently un-mandates an
       # update that was already mandatory.
+      # IMMEDIATE is read from the dispatch input alone: a release event
+      # cannot ask for a raise that grants no delay.
       - name: Write the floor
         env:
-          VERSION: ${{ github.event.client_payload.version }}
+          VERSION: ${{ inputs.version || github.event.client_payload.version }}
+          IMMEDIATE: ${{ inputs.immediate && '1' || '' }}
           LICENSES_DIR: state
         run: python3 .github/scripts/record_version.py
+
+      # A version typed by hand must be one a client can download. It fails
+      # before the commit; an unreachable release list only warns.
+      - name: Refuse a version no release satisfies
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          LICENSES_DIR: state
+          MIRROR_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/check_version_floor.py
 
       - name: Commit the floor
         working-directory: state
         env:
-          VERSION: ${{ github.event.client_payload.version }}
+          VERSION: ${{ inputs.version || github.event.client_payload.version }}
         run: |
           set -euo pipefail
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Named one by one: this branch is public and holds the signed
+          # roster. The history does not exist before the first raise.
           git add required-version.txt
+          if [ -f required-versions.json ]; then git add required-versions.json; fi
           git diff --cached --quiet || git commit -m "licence: require ${VERSION}"
           git push origin HEAD:licenses
 

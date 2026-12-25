@@ -9,7 +9,11 @@ refuses every client in the estate at once.
 """
 
 import importlib.util
+import json
+import os
 import pathlib
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -143,6 +147,55 @@ class HighestReadableTest(unittest.TestCase):
     def test_no_tags_at_all_says_so(self):
         """An empty mirror is a real state and the message has to render."""
         self.assertEqual(cvf.highest_readable([]), "none")
+
+
+class RecordThenCheckTest(unittest.TestCase):
+    """The two scripts as the workflow chains them, over a scratch directory.
+
+    The release list is served by a stand-in `gh` placed first on PATH.
+    """
+
+    def chain(self, version, gh_body):
+        """Record a version, then check it; return the check's result."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "state").mkdir()
+            (root / "state" / cvf.FLOOR_FILE).write_text("v1.55.0\n")
+            gh = root / "gh"
+            gh.write_text("#!/bin/sh\n" + gh_body + "\n")
+            gh.chmod(0o755)
+            env = dict(
+                os.environ,
+                LICENSES_DIR=str(root / "state"),
+                VERSION=version,
+                PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}",
+            )
+            env.pop("IMMEDIATE", None)
+            record = SCRIPT.with_name("record_version.py")
+            subprocess.run([sys.executable, str(record)], env=env, check=True, capture_output=True)
+            return subprocess.run(
+                [sys.executable, str(SCRIPT)], env=env, capture_output=True, text=True
+            )
+
+    RELEASES = "echo '" + json.dumps([{"tagName": "v1.55.0"}, {"tagName": "v1.56.0"}]) + "'"
+
+    def test_a_published_version_passes(self):
+        result = self.chain("v1.56.0", self.RELEASES)
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("is satisfied by a published release", result.stdout)
+
+    def test_a_version_no_release_satisfies_fails(self):
+        result = self.chain("v1.560.0", self.RELEASES)
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("::error::", result.stdout)
+
+    def test_an_unreachable_release_list_warns_and_passes(self):
+        result = self.chain("v1.560.0", "exit 1")
+
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("::warning::", result.stdout)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,9 @@ Files on that branch: `<uuid>.pub` (published devices), `device-owners.json`
 (device → numeric account id), `accounts.json` (login → numeric id),
 `account-terms.json` (account → term), `<uuid>.meta.json` (per-device copy of
 the term), `account-quotas.json` (optional per-account seat override),
-`ci-owners.json` (requester → CI beneficiary, plus `also`: further owners), `required-version.txt`,
+`ci-owners.json` (requester → CI beneficiary, plus `also`: further owners), `required-version.txt`
+and `required-versions.json` (when each recent floor was set, signed as `minvs`;
+an entry with no date means the date is unknown, never that a delay is over),
 `enrolments.json` (issue → the device it published), `decisions.jsonl` (the
 append-only ledger of label decisions and what became of each), and the signed
 `roster.json` / `roster.signed.json`.
