@@ -18,7 +18,16 @@ keeps running the version we decided to stop supporting.
 
 So a floor only ever moves forward. An older version arriving late is reported
 and dropped, which is the correct outcome for a message that is merely late.
+
+**Each raise is dated**, in required-versions.json beside the floor, oldest
+first: ``[{"v": "v1.55.0"}, {"at": "2026-12-28T09:12:40Z", "v": "v1.56.0"}]``.
+build_roster.py signs that list, so it is public: versions and instants only.
+An entry without "at" means the date is UNKNOWN; a date is never invented, and
+signing the same version again never moves one. IMMEDIATE=1, which only a
+person can set, records a raise with no date, or takes the date away from the
+floor already standing.
 """
+import datetime
 import json
 import os
 import pathlib
@@ -44,6 +53,17 @@ SEMVER_RE = re.compile(
     r"(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$"
 )
 FLOOR = "required-version.txt"
+HISTORY = "required-versions.json"
+
+# An instant as this chain writes it: UTC, to the second, "Z". Nothing else is
+# read back, because an instant read two ways is two dates.
+INSTANT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", re.ASCII)
+INSTANT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+# The newest raise older than this is kept, everything before it is dropped. It
+# only has to exceed the longest delay a reader grants: a build older than the
+# kept entry then gets its date, which is past that delay all the same.
+KEPT = datetime.timedelta(days=30)
 
 
 def licenses_dir() -> pathlib.Path:
@@ -97,7 +117,100 @@ def current(path: pathlib.Path) -> str:
     return path.read_text().strip()
 
 
+def now() -> datetime.datetime:
+    """The instant of this run: UTC, to the second. Tests replace it."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+
+def instant(stamp) -> datetime.datetime:
+    """Read one recorded instant, or raise ValueError."""
+    if not isinstance(stamp, str) or not INSTANT_RE.fullmatch(stamp):
+        raise ValueError(f"{stamp!r} is not a UTC instant to the second")
+    return datetime.datetime.strptime(stamp, INSTANT_FORMAT).replace(tzinfo=datetime.timezone.utc)
+
+
+def read_history(path: pathlib.Path) -> list:
+    """The recorded raises, reduced to "v" and "at", or raise ValueError.
+
+    All of it or nothing: a list with one unreadable entry would date a build
+    from the wrong raise. ValueError is the only failure, so that the signer
+    can leave the list out without ever stopping on it.
+    """
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, RecursionError) as problem:
+        raise ValueError(f"it cannot be read ({type(problem).__name__})") from problem
+    if not isinstance(recorded, list) or not recorded:
+        raise ValueError("it is not a non-empty list")
+    history = []
+    for entry in recorded:
+        if not isinstance(entry, dict) or not isinstance(entry.get("v"), str):
+            raise ValueError("an entry names no version")
+        precedence(entry["v"])
+        kept = {"v": entry["v"]}
+        # Membership, not truthiness: "" or null is a corrupt date, not the
+        # recorded absence of one.
+        if "at" in entry:
+            instant(entry["at"])
+            kept["at"] = entry["at"]
+        history.append(kept)
+    return history
+
+
+def standing_history(path: pathlib.Path, floor: str) -> list:
+    """The history ending on the floor, or what can honestly replace it.
+
+    A missing, unreadable or stale history says nothing about when the floor
+    standing now was set, so it is carried over without a date.
+    """
+    if path.exists():
+        try:
+            history = read_history(path)
+        except ValueError as problem:
+            print(f"::warning::{HISTORY} is not usable: {problem}. Starting it again.")
+        else:
+            if history[-1]["v"] == floor:
+                return history
+            print(f"::warning::{HISTORY} does not end on the floor {floor!r}. Starting it again.")
+    # A floor that is not SemVer would void the whole list at signing.
+    return [{"v": floor}] if SEMVER_RE.fullmatch(floor) else []
+
+
+def pruned(history: list, moment: datetime.datetime) -> list:
+    """Drop what precedes the newest raise older than KEPT."""
+    for index in range(len(history) - 1, -1, -1):
+        entry = history[index]
+        if "at" in entry and moment - instant(entry["at"]) > KEPT:
+            return history[index:]
+    return history
+
+
+def write_history(path: pathlib.Path, history: list) -> None:
+    """One line, so that a diff on the branch reads as one decision."""
+    path.write_text(json.dumps(history, sort_keys=True) + "\n")
+
+
+def withdraw_date(path: pathlib.Path, floor: str) -> bool:
+    """Make the date of the standing floor unknown; say whether anything changed.
+
+    Without a history that ends on the floor, its date is unknown already.
+    """
+    if not path.exists():
+        return False
+    try:
+        history = read_history(path)
+    except ValueError as problem:
+        print(f"::warning::{HISTORY} is not usable: {problem}. It gives no date to withdraw.")
+        return False
+    if history[-1]["v"] != floor or "at" not in history[-1]:
+        return False
+    del history[-1]["at"]
+    write_history(path, history)
+    return True
+
+
 def main() -> None:
+    immediate = os.environ.get("IMMEDIATE") == "1"
     version = os.environ.get("VERSION", "").strip()
     # A dispatch with no version would blank the floor and silently disable
     # mandatory updates, which is the failure nobody notices.
@@ -112,6 +225,7 @@ def main() -> None:
         )
 
     path = licenses_dir() / FLOOR
+    history_path = licenses_dir() / HISTORY
     recorded = current(path)
     if recorded:
         try:
@@ -126,6 +240,12 @@ def main() -> None:
             )
         else:
             if arriving < standing:
+                # Asked by a person, this is a mistake and not a late delivery.
+                if immediate:
+                    fail(
+                        f"{version} is older than the recorded floor {recorded}; an immediate "
+                        "raise cannot move it backwards. Nothing written."
+                    )
                 # Not an error: a late or replayed dispatch is a normal thing
                 # for an at-least-once delivery to do. Dropping it is the
                 # correct handling, and saying so is how a genuine mistake —
@@ -138,10 +258,22 @@ def main() -> None:
                 print(json.dumps({"floor": recorded, "changed": False}))
                 return
             if arriving == standing:
+                if immediate and withdraw_date(history_path, recorded):
+                    print(f"{recorded} is already the floor; its date is withdrawn")
+                    print(json.dumps({"floor": recorded, "changed": True}))
+                    return
                 print(f"{recorded} is already the floor; nothing written")
                 print(json.dumps({"floor": recorded, "changed": False}))
                 return
 
+    moment = now()
+    raised = {"v": version}
+    if not immediate:
+        raised["at"] = moment.strftime(INSTANT_FORMAT)
+    history = standing_history(history_path, recorded) if recorded else []
+    # The history first: the two files leave in one commit, and a failure
+    # between them stops the job before it.
+    write_history(history_path, pruned(history + [raised], moment))
     path.write_text(version + "\n")
     print(f"floor moved from {recorded or '(none)'} to {version}")
     print(json.dumps({"floor": version, "changed": True}))

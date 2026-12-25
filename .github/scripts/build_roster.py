@@ -17,8 +17,10 @@ import pathlib
 import struct
 import sys
 
-# state.py owns where licence state lives and how it is keyed.
+# state.py owns where licence state lives and how it is keyed, and
+# record_version.py the shape of the history it writes.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import record_version  # noqa: E402  (the path has to be set before this can resolve)
 import state  # noqa: E402  (the path has to be set before this can resolve)
 
 
@@ -128,6 +130,31 @@ def required_version(state_dir: pathlib.Path) -> str:
     if not path.exists():
         return ""
     return path.read_text().strip()
+
+
+def floor_history(state_dir: pathlib.Path, required: str) -> list:
+    """Since when each recent floor is required, or [] when that cannot be said.
+
+    Published as "minvs" beside "minv", which alone decides who is refused. A
+    reader takes an absent list as "date unknown", so anything doubtful is left
+    out, with a warning. Never fatal: this roster keeps every client running.
+    """
+    path = state_dir / record_version.HISTORY
+    # No file is the state of a floor that has not moved since dates exist.
+    if not path.exists():
+        return []
+    try:
+        history = record_version.read_history(path)
+    except ValueError as problem:
+        print(f"::warning::{record_version.HISTORY} is left out of the roster: {problem}")
+        return []
+    if history[-1]["v"] != required:
+        print(
+            f"::warning::{record_version.HISTORY} is left out of the roster: it does not end "
+            f"on the floor {required!r}."
+        )
+        return []
+    return history
 
 
 def ci_beneficiary(ci_owners: dict, account_id: str) -> str:
@@ -387,6 +414,9 @@ def main() -> None:
     required = required_version(licenses_path)
     if required:
         roster["minv"] = required
+        history = floor_history(licenses_path, required)
+        if history:
+            roster["minvs"] = history
 
     # Which accounts a CI run may be authorised for. Omitted entirely when
     # empty: an absent "ci" and an empty one mean the same thing to the client

@@ -6,10 +6,13 @@ entitlement decides who gets a free seat, so the cases that matter here are the
 ones where an account should NOT appear.
 """
 import base64
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
+import re
 import struct
 import tempfile
 import unittest
@@ -194,6 +197,81 @@ class RosterDocumentTest(RosterTestCase):
 
         self.assertEqual(roster["subjects"], {})
         self.assertNotIn("ci", roster)
+
+
+class FloorHistoryTest(RosterTestCase):
+    """The dates of the version floor, carried beside it as "minvs"."""
+
+    HISTORY = [{"v": "v1.55.0"}, {"at": "2027-01-10T09:12:40Z", "v": "v1.56.0"}]
+
+    def floor(self, version="v1.56.0", history=None):
+        """Put a floor on the branch, and optionally a history beside it."""
+        (self.licenses / "required-version.txt").write_text(version + "\n")
+        if history is not None:
+            text = history if isinstance(history, str) else json.dumps(history)
+            (self.licenses / "required-versions.json").write_text(text)
+
+    def signed_bytes(self):
+        """The bytes to be signed, the two window stamps blanked."""
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.module.main()
+        self.output = output.getvalue()
+        raw = (self.licenses / "roster.json").read_text()
+        return re.sub(r'"exp":"[^"]*","iat":"[^"]*"', '"exp":"@","iat":"@"', raw)
+
+    TODAY = '{"exp":"@","iat":"@","minv":"v1.56.0","subjects":{}}'
+
+    def test_a_history_ending_on_the_floor_is_published(self):
+        self.floor(history=self.HISTORY)
+
+        self.assertEqual(self.roster()["minvs"], self.HISTORY)
+
+    def test_only_the_version_and_the_date_are_published(self):
+        self.floor(history=[{"v": "v1.56.0", "note": "not for the public"}])
+
+        self.assertEqual(self.roster()["minvs"], [{"v": "v1.56.0"}])
+
+    def test_no_history_leaves_the_bytes_as_they_were(self):
+        self.floor()
+
+        self.assertEqual(self.signed_bytes(), self.TODAY)
+        self.assertNotIn("::warning::", self.output)
+
+    def test_a_history_that_cannot_be_trusted_is_left_out_with_a_warning(self):
+        rows = {
+            "not JSON": "[{",
+            "nested past what the parser follows": "[" * 100000,
+            "not a list": {"v": "v1.56.0"},
+            "a version that is not SemVer": [{"v": "latest"}, {"v": "v1.56.0"}],
+            "a date that cannot be read": [{"at": "yesterday", "v": "v1.56.0"}],
+            "a last entry below the floor": [{"v": "v1.55.0"}],
+            "a last entry above the floor": [{"v": "v1.57.0"}],
+        }
+        for name, history in rows.items():
+            with self.subTest(name):
+                self.floor(history=history)
+
+                self.assertEqual(self.signed_bytes(), self.TODAY)
+                self.assertIn("::warning::", self.output)
+
+    def test_a_history_that_is_not_a_file_does_not_stop_the_build(self):
+        self.floor()
+        (self.licenses / "required-versions.json").mkdir()
+
+        self.assertEqual(self.signed_bytes(), self.TODAY)
+        self.assertIn("::warning::", self.output)
+
+    def test_no_floor_publishes_no_history(self):
+        (self.licenses / "required-versions.json").write_text(json.dumps(self.HISTORY))
+
+        self.assertNotIn("minvs", self.roster())
+
+    def test_two_builds_publish_the_same_history(self):
+        self.floor(history=self.HISTORY)
+
+        first = self.roster()["minvs"]
+
+        self.assertEqual(self.roster()["minvs"], first)
 
 
 class UnusableKeyTest(RosterTestCase):
