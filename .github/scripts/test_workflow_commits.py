@@ -51,17 +51,13 @@ class WorkflowCommitGuardTest(unittest.TestCase):
 
 KEY = re.compile(r"^(?P<indent> *)(?P<dash>- )?(?P<key>[A-Za-z0-9_.-]+):(?P<value>(?: .*)?)$")
 
-# The `git add -A` this workflow already carried when the rule below was
-# written, as (job, step). Each stages a set of files that varies from run to
-# run. The list is closed: an eighth spelling of "everything" fails, and a step
-# that now names its files must leave it.
+# The `git add -A` this workflow still carries, as (job, step). Each commits to
+# the PRIVATE store. The list is closed: another spelling of "everything" fails,
+# and a step that now names its files must leave it.
 KNOWN_BROAD_STAGING = [
-    ("publish", "Commit"),
     ("publish", "Commit the private state"),
     ("revoke", "Commit the private state"),
-    ("revoke", "Remove the public key"),
     ("sign", "Commit the private state"),
-    ("sign", "Commit the reconciliation"),
 ]
 
 
@@ -186,6 +182,38 @@ class WorkflowStagingTest(unittest.TestCase):
     def test_nothing_new_stages_everything(self):
         self.assertEqual(broad_staging(WORKFLOW.read_text()), KNOWN_BROAD_STAGING)
 
+    def test_every_step_that_pushes_to_the_public_branch_names_its_files(self):
+        """By plain file name in the shell, or through stage_public.py."""
+        steps = {}
+        for line, _, job, step in walk(WORKFLOW.read_text()):
+            steps.setdefault((job, step), []).extend(commands(line))
+        public = {
+            key: calls for key, calls in steps.items()
+            if any(git_call(w)[0] == "push" and "HEAD:licenses" in w for w in calls)
+        }
+        through_script = {}
+        for key, calls in public.items():
+            for words in calls:
+                subcommand, arguments = git_call(words)
+                self.assertFalse(is_broad(subcommand, arguments), (key, words))
+                if subcommand == "add":
+                    for name in arguments:
+                        self.assertRegex(name, r"^[a-z][a-z.-]*\.(txt|json|sig)$", key)
+                if "../.github/scripts/stage_public.py" in words:
+                    through_script[key] = words[2]
+
+        self.assertEqual(
+            sorted(public),
+            [("publish", "Commit"), ("record-version", "Commit the floor"),
+             ("revoke", "Remove the public key"), ("sign", "Commit the reconciliation"),
+             ("sign", "Commit the signed pair")],
+        )
+        self.assertEqual(through_script, {
+            ("publish", "Commit"): "publish",
+            ("revoke", "Remove the public key"): "revoke",
+            ("sign", "Commit the reconciliation"): "reconcile",
+        })
+
     def test_the_version_job_stages_its_two_files_by_name(self):
         staged = [
             arguments
@@ -197,6 +225,17 @@ class WorkflowStagingTest(unittest.TestCase):
         ]
 
         self.assertEqual(staged, [["required-version.txt"], ["required-versions.json"]])
+
+
+class SuiteTriggerTest(unittest.TestCase):
+    """These tests guard the licence workflow, so a change to it must run them."""
+
+    def test_a_change_to_the_licence_workflow_runs_the_suite(self):
+        suite = WORKFLOW.with_name("scripts-test.yml").read_text()
+        wanted = f'- ".github/workflows/{WORKFLOW.name}"'
+        listed = [keys for line, keys, _, _ in walk(suite) if line == wanted]
+
+        self.assertEqual(listed, [["on", "push", "paths"], ["on", "pull_request", "paths"]])
 
 
 class WorkflowDispatchInputTest(unittest.TestCase):

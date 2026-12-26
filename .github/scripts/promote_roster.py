@@ -258,11 +258,10 @@ def place(source: pathlib.Path, destination: pathlib.Path) -> None:
         staged.write_bytes(source.read_bytes())
         os.replace(staged, destination)
     except BaseException:
-        # A failed write used to leave `<name>.incoming` behind, and the NEXT
-        # run's "Commit the reconciliation" step stages the whole directory
-        # with `git add -A` — so a residue of a half-written publication could
-        # reach a PUBLIC branch. Cleaned up on the way out rather than left for
-        # a sweep that does not know what it is committing.
+        # A failed write used to leave `<name>.incoming` behind, in the
+        # checkout of a PUBLIC branch. stage_public.py would now stop the next
+        # commit over such a residue rather than publish it, so it is cleaned
+        # up on the way out: a failed publication must not cost the next one.
         #
         # BaseException, not Exception: a cancelled workflow arrives as
         # KeyboardInterrupt, and a cancelled run is precisely when a partial

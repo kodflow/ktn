@@ -108,8 +108,7 @@ class PromoteTestCase(unittest.TestCase):
         """The previous artefact is what clients keep getting. Byte for byte."""
         for name, payload in self.published.items():
             self.assertEqual((self.state / name).read_bytes(), payload, name)
-        # A half-written file left in the tree would be committed by the next
-        # step that runs `git add -A` anywhere near it.
+        # A half-written file left in the tree would stop the next commit.
         self.assertEqual(sorted(p.name for p in self.state.glob("*.incoming")), [])
 
     def assertRefused(self):
@@ -321,10 +320,8 @@ class PlaceResidueTest(PromoteTestCase):
 
     `place` writes `<name>.incoming` beside the destination and renames it
     over, which is what makes a reader see either the old file or the new one.
-    A write that failed left the staged file behind — and the NEXT run's
-    "Commit the reconciliation" step stages the whole directory with
-    `git add -A`, so the residue of a failed publication could reach a PUBLIC
-    branch.
+    A write that failed left the staged file behind, in the checkout of a
+    PUBLIC branch, where stage_public.py stops the next commit over it.
     """
 
     def test_a_failed_write_leaves_no_incoming_file(self):
@@ -344,7 +341,7 @@ class PlaceResidueTest(PromoteTestCase):
 
         self.assertFalse(
             destination.with_name("roster.json.incoming").exists(),
-            "a residue here is committed by the next run's `git add -A`",
+            "a residue here stops the next commit",
         )
 
     def test_a_cancelled_write_leaves_no_incoming_file(self):

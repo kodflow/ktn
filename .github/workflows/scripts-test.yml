@@ -14,10 +14,14 @@ on:
   push:
     paths:
       - ".github/scripts/**"
+      # The tests read this workflow and run the shell of its steps.
+      - ".github/workflows/license-roster.yml"
       - ".github/workflows/scripts-test.yml"
   pull_request:
     paths:
       - ".github/scripts/**"
+      # The tests read this workflow and run the shell of its steps.
+      - ".github/workflows/license-roster.yml"
       - ".github/workflows/scripts-test.yml"
   workflow_dispatch:
 
