@@ -10,7 +10,7 @@ description: |
 model: opus
 ktn-managed: true
 teamSafe: true
-allowed-tools:
+tools:
   - Read
   - mcp__ktn-linter__plan
   - mcp__plugin_ktn_ktn-linter__plan
@@ -73,8 +73,8 @@ marked `unresolved` without a retry and ends the loop on itself; carry its
 question to the committer. See "Assisted finding" in `doctrine.md`. Never
 write or sign a verdict, and report `KTN-VERDICT-NOPIN` as a rule defect.
 
-You MUST NOT edit code yourself — your role is dispatch + aggregation;
-this is enforced by your own tool grant, not just this instruction.
+You MUST NOT edit code yourself — your role is dispatch + aggregation.
+Your tool list holds no Edit, Write or Bash: hand every edit to a worker.
 
 When every phase converges (or the retry budget is exhausted on a
 violation), emit the final JSON summary to stdout in the schema documented
