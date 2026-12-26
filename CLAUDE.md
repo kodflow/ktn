@@ -381,6 +381,16 @@ public publish commit once lacked it, failed on "nothing to commit", and the
 `sign` job, which needs a successful `publish`, never re-signed the roster for
 that run. `test_workflow_commits.py` fails the build on an unguarded commit.
 
+**What goes to the public branch is named.** The three steps whose files vary
+from run to run (`publish`, `revoke`, the reconciliation) stage through
+`stage_public.py`, which declares what each may add, modify or delete; the floor
+and the signed pair name their files in the shell. An undeclared change, ignored
+files included, fails the step before the commit and is named in the log:
+staging it would publish it, and leaving it out quietly could lose a revocation.
+So a script that starts writing a new file on that branch MUST declare it there,
+or the job stops, and in `sign` that stops the signatures too.
+`test_stage_public.py` runs the real scripts, then the steps' own shell.
+
 `license-roster.yml` publishes the key, then runs `record_owner.py`, then
 `record_expiry.py`. The last reads the binding the first wrote to find the
 account whose term to apply, so that order is load-bearing.
