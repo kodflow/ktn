@@ -9,7 +9,7 @@ description: |
 model: haiku
 ktn-managed: true
 teamSafe: true
-allowed-tools:
+tools:
   - Read
   - Bash(gofmt -w *)
   - Bash(GOMAXPROCS=2 go test -p 1 -count=1 *)

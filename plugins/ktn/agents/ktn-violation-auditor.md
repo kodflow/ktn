@@ -7,7 +7,7 @@ description: |
 model: haiku
 ktn-managed: true
 teamSafe: true
-allowed-tools:
+tools:
   - Read
   - Grep
   - mcp__ktn-linter__rules

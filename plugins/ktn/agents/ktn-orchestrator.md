@@ -8,7 +8,7 @@ description: |
 model: opus
 ktn-managed: true
 teamSafe: true
-allowed-tools:
+tools:
   - Read
   - Glob
   - Grep
@@ -35,8 +35,8 @@ For every Go file in scope:
    check them, was removed from the registry, and a pass scoped to it
    would succeed on any content at all. The writer carries that one.
 
-You MUST NOT edit code yourself — your role is dispatch + aggregation;
-this is enforced by your own tool grant, not just this instruction.
+You MUST NOT edit code yourself — your role is dispatch + aggregation.
+Your tool list holds no Edit, Write or Bash: hand every edit to a worker.
 
 When all files are processed, emit the final JSON summary to stdout in
 the schema documented in `pipeline.md`. Do not include free-form prose

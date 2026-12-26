@@ -7,10 +7,11 @@
   "mcpServers": {
     "ktn-linter": {
       "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/first-use.sh",
         "mcp",
         "serve"
       ],
-      "command": "${CLAUDE_PLUGIN_DATA}/bin/ktn-linter",
+      "command": "${CLAUDE_CODE_GIT_BASH_PATH:-bash}",
       "env": {}
     }
   },

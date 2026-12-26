@@ -46,7 +46,7 @@ guess at the diff itself.
 
 ## Phase 3 — Trace (per file with violations)
 
-Dispatch `ktn-violation-tracer` (read-only) to gather what the auditor's
+Dispatch `ktn-violation-tracer` (it edits nothing) to gather what the auditor's
 brief doesn't cover: `git blame` on the affected lines for relevant
 history, and — critically, unlike comment-only rewrites — `Grep` for
 call sites of anything the fix might rename, move, or resignature, so
