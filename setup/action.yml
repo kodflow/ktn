@@ -21,6 +21,12 @@ description: Install ktn-linter and verify its licence, so a workflow can run th
 # runner than a licence key that does not expire at all.
 #
 # A CI run does not consume one of the licence's three device seats.
+#
+# From v1.57.0, `ktn-linter serve` works in a job authorised this way: the job
+# starts its own background daemon. On a Linux runner the later steps reuse it,
+# and it ends with the job. In a job container and on macOS it ends with the
+# step that started it: the next step starts another one, with an empty cache.
+# To keep the cache there, run the commands that need it in the same step.
 
 inputs:
   version:
